@@ -248,7 +248,7 @@ export function drawMinimap() {
   const p = S.planets[S.view]; let m = H.mmCache[S.view];
   if (!m) { m = newCanvas(p.w, p.h); const mg = m.getContext('2d'), B = BIOMES[p.biome], cols = [B.g[0], B.r[0], B.sh[0], B.dp[0], B.fo[0], B.rk[0]]; for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { mg.fillStyle = cols[p.tiles[y * p.w + x]]; mg.fillRect(x, y, 1, 1); } H.mmCache[S.view] = m; }
   g.drawImage(m, 0, 0, W, W); const sc = W / (p.w * TILE);
-  g.fillStyle = 'rgba(0,0,0,.72)'; const vis = p.vis; const cw = W / p.w; for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { const v = vis[y * p.w + x]; if (v === 2) continue; g.fillStyle = v === 1 ? 'rgba(0,0,0,.4)' : 'rgba(0,0,0,.92)'; g.fillRect(x * cw, y * cw, cw + .6, cw + .6); }
+  const vis = p.vis; if (p.fogCanvas) g.drawImage(p.fogCanvas, 0, 0, W, W);
   for (const e of S.ents.values()) { if (e.layer !== S.view) continue; const d = e.def; if (d.k === 'n') { if (vis[((e.y / TILE) | 0) * p.w + ((e.x / TILE) | 0)] > 0) { g.fillStyle = ['#c9a27a', '#5ad2ff', '#b8ff4a'][RES.indexOf(d.res)]; g.fillRect(e.x * sc - 1, e.y * sc - 1, 2, 2); } continue; } g.fillStyle = teamColor(e.owner); const s = d.k === 'b' ? Math.max(3, d.w * 32 * sc) : 2.5; g.fillRect(e.x * sc - s / 2, e.y * sc - s / 2, s, s); }
   for (const e of S.mem.values()) if (e.layer === S.view && e.def.k === 'b' && !S.ents.has(e.id)) { g.fillStyle = teamColor(e.owner); g.globalAlpha = .6; g.fillRect(e.x * sc - 2, e.y * sc - 2, 4, 4); g.globalAlpha = 1; }
   const c = camFor(S.view), w = R.W / c.z * sc, h = R.H / c.z * sc; g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(c.x * sc - w / 2, c.y * sc - h / 2, w, h);
@@ -265,7 +265,7 @@ function buildOrbit() {
 }
 // ---------------------------------------------------------------- panel výběru
 function buildSel() {
-  const box = $('selpanel'), sel = selEnts(); const key = sel.map(e => `${e.id}:${Math.ceil(e.hp / 10)}:${(e.ex?.cg?.length) || 0}:${e.fl & 4}`).join(',') + S.view; if (box.dataset.k === key) return; box.dataset.k = key; box.innerHTML = '';
+  const box = $('selpanel'), sel = selEnts(); const key = sel.map(e => `${e.id}:${Math.ceil(e.hp / 10)}:${(e.ex?.cg?.length) || 0}:${e.fl & 4}:${e.ex?.q ? e.ex.q.map(i => i[0] + '.' + Math.floor(i[1] * 20) + '.' + i[2]).join('/') : ''}:${e.ex?.rs ? Math.floor(e.ex.rs[1] * 20) : ''}`).join(',') + S.view + S.snap.era; if (box.dataset.k === key) return; box.dataset.k = key; box.innerHTML = '';
   if (!sel.length) { box.innerHTML = `<div class="empty">${t('nothing')}<br><small>${L.lang === 'en' ? 'Tab switches between space and planets – selected units stay selected.' : 'Tab přepíná mezi vesmírem a planetou – výběr zůstává zachován.'}</small></div>`; return; }
   const first = sel[0], d = first.def;
   const port = el('div', 'portrait'); const pc = newCanvas(96, 96); const g = pc.getContext('2d'); g.imageSmoothingEnabled = false; const ic = iconFor(TYPE_LIST[first.ti], 48); g.drawImage(ic, 0, 0, 96, 96); port.appendChild(pc); box.appendChild(port);

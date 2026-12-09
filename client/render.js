@@ -3,15 +3,15 @@ import { TILE, DEFS, TYPE_LIST, BIOMES, T, RACES, TPASS } from '../shared/data.j
 import { S, camFor, defOf, isAlly, isEnemy, teamColor } from './state.js';
 import { bakedUnit, unitSprite, FRAMES } from './sprites_units.js';
 import { buildingSprite, buildingBaked, buildingTop, biomeAtlas, decoSprite, nodeSprite, planetSprite, spaceBackground, asteroidSprite } from './sprites_world.js';
-import { silhouette, newCanvas, hex, h2 } from './px.js';
+import { silhouette, newCanvas, hex, h2, fbm } from './px.js';
 import { Audio } from './audio.js';
 
 export const R = { cv: null, ctx: null, W: 0, H: 0, time: 0, parts: [], projs: [], decals: [], rings: [], lightCv: null, shadowCache: new WeakMap(), fogImg: null, spaceFog: null, shake: 0, snow: [], hover: null, minimapDirty: 0 };
 S.ui = S.ui || { drag: null, placing: null, cmdMode: null, hoverId: 0, mouse: { x: -100, y: -100 } };
 
 export function initRender(canvas) {
-  R.cv = canvas; R.ctx = canvas.getContext('2d');
-  const rs = () => { R.W = canvas.width = window.innerWidth; R.H = canvas.height = window.innerHeight; R.lightCv = newCanvas(R.W, R.H); };
+  R.cv = canvas; R.ctx = canvas.getContext('2d', { alpha: false });
+  const rs = () => { R.W = canvas.width = window.innerWidth; R.H = canvas.height = window.innerHeight; R.lightCv = newCanvas(Math.ceil(R.W / 2), Math.ceil(R.H / 2)); };
   rs(); window.addEventListener('resize', rs);
   for (let i = 0; i < 160; i++) R.snow.push({ x: Math.random(), y: Math.random(), s: .4 + Math.random(), v: .05 + Math.random() * .12 });
 }
@@ -21,6 +21,14 @@ export function clampCam() {
   const c = camFor(S.view);
   if (S.view === -1) { c.z = Math.max(.12, Math.min(1.6, c.z)); c.x = Math.max(0, Math.min(S.space.W, c.x)); c.y = Math.max(0, Math.min(S.space.H, c.y)); }
   else { const p = S.planets[S.view]; c.z = Math.max(.35, Math.min(3.2, c.z)); c.x = Math.max(0, Math.min(p.w * TILE, c.x)); c.y = Math.max(0, Math.min(p.h * TILE, c.y)); }
+}
+const glowCache = new Map();
+function glowSprite(rgb) { let c = glowCache.get(rgb); if (!c) { c = newCanvas(64, 64); const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(.35, `rgba(${rgb},.45)`); gr.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); glowCache.set(rgb, c); } return c; }
+function glow(ctx, x, y, r, rgb, a) { ctx.globalAlpha = Math.max(0, Math.min(1, a)); ctx.drawImage(glowSprite(rgb), x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1; }
+function terrainNoise(p) {
+  if (p.noiseCv) return p.noiseCv; const W = p.w * 2, H = p.h * 2, cv = newCanvas(W, H), g = cv.getContext('2d'), im = g.createImageData(W, H), d = im.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const n = fbm(x * .045, y * .045, p.id * 31 + 7, 4), m = fbm(x * .18, y * .18, p.id * 13 + 3, 2); const v = Math.max(0, Math.min(255, 128 + (n - .5) * 230 + (m - .5) * 60)); const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+  g.putImageData(im, 0, 0); p.noiseCv = cv; return cv;
 }
 const shadowOf = cv => { let s = R.shadowCache.get(cv); if (!s) { s = silhouette(cv, 'rgba(0,0,0,.45)'); R.shadowCache.set(cv, s); } return s; };
 const dirIdx = a => (((Math.round(a / 6.2832 * 16)) % 16) + 16) % 16;
@@ -54,6 +62,7 @@ function drawPlanet(ctx, dt) {
     }
     if (t === T.FOREST || t === T.ROCK) draws.push({ y: y * TILE + TILE, kind: 'deco', x: x * TILE + 16, tile: t, v: (x * 31 + y * 17) & 3, dim: vis[i] === 1 });
   }
+  { const nz = terrainNoise(p), nx0 = Math.max(0, x0), ny0 = Math.max(0, y0), nx1 = Math.min(p.w, x1 + 1), ny1 = Math.min(p.h, y1 + 1); if (nx1 > nx0 && ny1 > ny0) { ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = .75; ctx.imageSmoothingEnabled = true; ctx.drawImage(nz, nx0 * 2, ny0 * 2, (nx1 - nx0) * 2, (ny1 - ny0) * 2, nx0 * TILE, ny0 * TILE, (nx1 - nx0) * TILE, (ny1 - ny0) * TILE); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } }
   // lávové záře (aditivní)
   if (lava || B.liquid === 'acid') { ctx.globalCompositeOperation = 'lighter'; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * p.w + x; if (vis[i] && (tiles[i] === T.SHALLOW || tiles[i] === T.DEEP)) { const a = .05 + .05 * Math.sin(R.time * 2 + x * .7 + y * .5); ctx.fillStyle = lava ? `rgba(255,${90 + (tiles[i] === 3 ? 40 : 0)},10,${a})` : `rgba(120,255,40,${a * .7})`; ctx.fillRect(x * TILE - 6, y * TILE - 6, 44, 44); } } ctx.globalCompositeOperation = 'source-over'; }
   // sběr entit
@@ -76,6 +85,7 @@ function drawPlanet(ctx, dt) {
   drawFog(ctx, p);
   // atmosféra
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  { const sg = ctx.createLinearGradient(0, 0, R.W * .7, R.H); sg.addColorStop(0, 'rgba(255,236,190,.10)'); sg.addColorStop(.5, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(10,20,60,.18)'); ctx.fillStyle = sg; ctx.fillRect(0, 0, R.W, R.H); }
   if (B.tint[3] > 0) { ctx.fillStyle = `rgba(${B.tint[0]},${B.tint[1]},${B.tint[2]},${B.tint[3]})`; ctx.fillRect(0, 0, R.W, R.H); }
   if (B.dark) drawDarkness(ctx, light, c, z, .62); else if (lava) drawDarkness(ctx, light, c, z, .22);
   weather(ctx, p, B, dt);
@@ -83,11 +93,12 @@ function drawPlanet(ctx, dt) {
   const g = ctx.createRadialGradient(R.W / 2, R.H / 2, R.H * .45, R.W / 2, R.H / 2, R.H * .95); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,10,.38)'); ctx.fillStyle = g; ctx.fillRect(0, 0, R.W, R.H);
 }
 function drawDarkness(ctx, light, c, z, a) {
-  const lc = R.lightCv, l = lc.getContext('2d'); l.globalCompositeOperation = 'source-over'; l.clearRect(0, 0, lc.width, lc.height); l.fillStyle = `rgba(4,8,22,${a})`; l.fillRect(0, 0, lc.width, lc.height); l.globalCompositeOperation = 'destination-out';
-  for (const [x, y, r, col, k] of light) { const sx = (x - c.x) * z + R.W / 2, sy = (y - c.y) * z + R.H / 2, rr = r * z * 2.2; const g = l.createRadialGradient(sx, sy, 0, sx, sy, rr); g.addColorStop(0, `rgba(0,0,0,${Math.min(1, k * 1.8)})`); g.addColorStop(1, 'rgba(0,0,0,0)'); l.fillStyle = g; l.fillRect(sx - rr, sy - rr, rr * 2, rr * 2); }
-  ctx.drawImage(lc, 0, 0);
+  const lc = R.lightCv, l = lc.getContext('2d'); l.setTransform(1, 0, 0, 1, 0, 0); l.globalCompositeOperation = 'source-over'; l.clearRect(0, 0, lc.width, lc.height); l.fillStyle = `rgba(4,8,22,${a})`; l.fillRect(0, 0, lc.width, lc.height); l.globalCompositeOperation = 'destination-out';
+  const hole = glowSprite('0,0,0'), ls = light.length > 70 ? light.filter((_, i) => i % Math.ceil(light.length / 70) === 0) : light, vis = [];
+  for (const L_ of ls) { const [x, y, r, col, k] = L_, sx = (x - c.x) * z + R.W / 2, sy = (y - c.y) * z + R.H / 2, rr = r * z * 2.2; if (sx + rr < 0 || sy + rr < 0 || sx - rr > R.W || sy - rr > R.H) continue; vis.push([sx, sy, r, col, k]); l.globalAlpha = Math.min(1, k * 1.8); l.drawImage(hole, sx * .5 - rr * .5, sy * .5 - rr * .5, rr, rr); }
+  l.globalAlpha = 1; ctx.imageSmoothingEnabled = true; ctx.drawImage(lc, 0, 0, R.W, R.H); ctx.imageSmoothingEnabled = false;
   ctx.globalCompositeOperation = 'lighter';
-  for (const [x, y, r, col, k] of light) { const sx = (x - c.x) * z + R.W / 2, sy = (y - c.y) * z + R.H / 2, rr = r * z * 1.3; const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, rr); g.addColorStop(0, `rgba(${col},${k * .35})`); g.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = g; ctx.fillRect(sx - rr, sy - rr, rr * 2, rr * 2); }
+  for (const [sx, sy, r, col, k] of vis) { const rr = r * z * 1.3; glow(ctx, sx, sy, rr, col, k * .35); }
   ctx.globalCompositeOperation = 'source-over';
 }
 function weather(ctx, p, B, dt) {
@@ -103,7 +114,8 @@ function weather(ctx, p, B, dt) {
 function drawFog(ctx, p) {
   if (!p.fogCanvas) { p.fogCanvas = newCanvas(p.w, p.h); p.fogImg = p.fogCanvas.getContext('2d').createImageData(p.w, p.h); p.fogDirtyOwn = true; }
   if (S.fogDirty || p.fogDirtyOwn) { const d = p.fogImg.data; for (let i = 0; i < p.vis.length; i++) { const v = p.vis[i]; d[i * 4] = 2; d[i * 4 + 1] = 4; d[i * 4 + 2] = 10; d[i * 4 + 3] = v === 2 ? 0 : v === 1 ? 105 : 245; } p.fogCanvas.getContext('2d').putImageData(p.fogImg, 0, 0); p.fogDirtyOwn = false; }
-  ctx.imageSmoothingEnabled = true; ctx.drawImage(p.fogCanvas, 0, 0, p.w * TILE, p.h * TILE); ctx.imageSmoothingEnabled = false;
+  const c = camFor(S.view), hw = R.W / 2 / c.z, hh = R.H / 2 / c.z, fx0 = Math.max(0, Math.floor((c.x - hw) / TILE) - 1), fy0 = Math.max(0, Math.floor((c.y - hh) / TILE) - 1), fx1 = Math.min(p.w, Math.ceil((c.x + hw) / TILE) + 2), fy1 = Math.min(p.h, Math.ceil((c.y + hh) / TILE) + 2);
+  if (fx1 > fx0 && fy1 > fy0) { ctx.imageSmoothingEnabled = true; ctx.drawImage(p.fogCanvas, fx0, fy0, fx1 - fx0, fy1 - fy0, fx0 * TILE, fy0 * TILE, (fx1 - fx0) * TILE, (fy1 - fy0) * TILE); ctx.imageSmoothingEnabled = false; }
 }
 // ---------------------------------------------------------------- entity
 function stepEnt(e, dt) {
@@ -138,7 +150,7 @@ function drawEnt(ctx, e, light) {
   if (d.k === 's') { // loď na povrchu (přistání / vzlet)
     const tr = e.fl & 128; let sc = 1, yo = 0; if (tr) { sc = 1 + Math.sin(R.time * 3) * .02; yo = -20 - Math.abs(Math.sin(R.time * 2)) * 8; }
     const cv = bakedUnit(key, team, 'body', 12, 0); ctx.save(); ctx.translate(e.rx, e.ry + yo); ctx.scale(.62, .62); ctx.drawImage(cv, -cv.width / 2, -cv.height / 2); ctx.restore();
-    if (tr) { ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(e.rx, e.ry + 10, 4, e.rx, e.ry + 10, 70); g.addColorStop(0, 'rgba(255,180,90,.5)'); g.addColorStop(1, 'rgba(255,120,40,0)'); ctx.fillStyle = g; ctx.fillRect(e.rx - 70, e.ry - 60, 140, 140); ctx.globalCompositeOperation = 'source-over'; }
+    if (tr) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, e.rx, e.ry + 10, 70, '255,160,70', .6); ctx.globalCompositeOperation = 'source-over'; }
     barOf(ctx, e, e.rx, e.ry - 30, 40); if (e.ex && e.ex.cg) cargoPips(ctx, e); light.push([e.rx, e.ry, 60, '255,200,120', .3]); return;
   }
   const cv = bakedUnit(key, team, 'body', dirIdx(e.rface), Math.floor(e.anim) % sp.frames);
@@ -146,7 +158,7 @@ function drawEnt(ctx, e, light) {
   if (sp.turret) { const t = bakedUnit(key, team, 'turret', dirIdx(e.rtf), 0); if (t) ctx.drawImage(t, Math.round(e.rx - t.width / 2), Math.round(e.ry - t.height / 2 + fy)); }
   if (e.fl & 16) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,220,100,.25)'; ctx.beginPath(); ctx.arc(e.rx, e.ry, d.r + 4, 0, 6.3); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
   if (d.fly && d.k === 'u') { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(120,200,255,.35)'; ctx.beginPath(); ctx.arc(e.rx - Math.cos(e.rface) * 12, e.ry - Math.sin(e.rface) * 12 + fy, 3, 0, 6.3); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
-  if (e.fl & 2) { const a = e.rtf, mx = e.rx + Math.cos(a) * (d.r + 8), my = e.ry + Math.sin(a) * (d.r + 8) + fy; light.push([mx, my, 40, '255,190,90', .4]); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(mx, my, 0, mx, my, 12); g.addColorStop(0, 'rgba(255,240,190,.9)'); g.addColorStop(1, 'rgba(255,150,40,0)'); ctx.fillStyle = g; ctx.fillRect(mx - 12, my - 12, 24, 24); ctx.globalCompositeOperation = 'source-over'; }
+  if (e.fl & 2) { const a = e.rtf, mx = e.rx + Math.cos(a) * (d.r + 8), my = e.ry + Math.sin(a) * (d.r + 8) + fy; light.push([mx, my, 40, '255,190,90', .4]); ctx.globalCompositeOperation = 'lighter'; glow(ctx, mx, my, 12, '255,200,110', .95); ctx.globalCompositeOperation = 'source-over'; }
   if (e.fl & 32 && e.ex) { ctx.fillStyle = ['#c9a27a', '#5ad2ff', '#b8ff4a'][['iron', 'crystal', 'fuel'].indexOf(e.ex.ct)] || '#fff'; ctx.fillRect(e.rx - 3, e.ry - d.r - 8, 6, 5); ctx.strokeStyle = '#000'; ctx.strokeRect(e.rx - 3, e.ry - d.r - 8, 6, 5); }
   if (e.fl & 64 && Math.random() < .2) part({ layer: e.layer, x: e.rx + Math.cos(e.rface) * 14, y: e.ry + Math.sin(e.rface) * 14, vx: (Math.random() - .5) * 40, vy: -20 - Math.random() * 20, life: .4, max: .4, type: 'spark', size: 2 });
   if (e.fl & 1 && !d.fly && Math.random() < .15 && d.r > 14) part({ layer: e.layer, x: e.rx - Math.cos(e.rface) * d.r * .8, y: e.ry - Math.sin(e.rface) * d.r * .8 + 4, vx: 0, vy: -4, life: .8, max: .8, type: 'dust', size: 5 });
@@ -177,8 +189,8 @@ function drawBuilding(ctx, e, light, ghost) {
     const prod = e.ex && e.ex.q && e.ex.q.length; const blink = Math.sin(R.time * 6) > 0;
     if (prod) { light.push([e.x, e.y, 70, RACES[d.race].style === 'organic' ? '180,255,60' : '255,190,90', .4]); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = blink ? 'rgba(255,220,100,.9)' : 'rgba(255,120,40,.5)'; ctx.fillRect(e.x - d.w * 16 + 6, e.y - d.h * 16 - hg + 6, 4, 4); ctx.globalCompositeOperation = 'source-over'; }
     if (d.role === 'power' || d.role === 'orbital' || d.role === 'hq') light.push([e.x, e.y - 10, 90, RACES[d.race].style === 'steel' ? '110,200,255' : RACES[d.race].style === 'machine' ? '60,255,180' : '190,255,70', .35]);
-    if (d.role === 'power') { ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(e.x, e.y - hg, 2, e.x, e.y - hg, 26); const a = .35 + .15 * Math.sin(R.time * 4); const col = RACES[d.race].pal.glow; const c = hex(col); g.addColorStop(0, `rgba(${c[0]},${c[1]},${c[2]},${a})`); g.addColorStop(1, `rgba(${c[0]},${c[1]},${c[2]},0)`); ctx.fillStyle = g; ctx.fillRect(e.x - 30, e.y - hg - 30, 60, 60); ctx.globalCompositeOperation = 'source-over'; }
-    if (e.fl & 2) { const a = e.rtf, mx = e.x + Math.cos(a) * 26, my = e.y - hg + Math.sin(a) * 26; ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(mx, my, 0, mx, my, 14); g.addColorStop(0, 'rgba(255,240,190,.9)'); g.addColorStop(1, 'rgba(255,150,40,0)'); ctx.fillStyle = g; ctx.fillRect(mx - 14, my - 14, 28, 28); ctx.globalCompositeOperation = 'source-over'; }
+    if (d.role === 'power') { ctx.globalCompositeOperation = 'lighter'; const a = .5 + .2 * Math.sin(R.time * 4); const c = hex(RACES[d.race].pal.glow); glow(ctx, e.x, e.y - hg, 28, `${c[0]},${c[1]},${c[2]}`, a); ctx.globalCompositeOperation = 'source-over'; }
+    if (e.fl & 2) { const a = e.rtf, mx = e.x + Math.cos(a) * 26, my = e.y - hg + Math.sin(a) * 26; ctx.globalCompositeOperation = 'lighter'; glow(ctx, mx, my, 14, '255,200,110', .95); ctx.globalCompositeOperation = 'source-over'; }
   }
   if (e.hp < d.hp || S.sel.includes(e.id) || building) { const w = d.w * 28, f = e.hp / d.hp, yb = e.y - d.h * 16 - (BH[d.role] || 18) - 6; ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(e.x - w / 2 - 1, yb - 1, w + 2, 5); ctx.fillStyle = building ? '#ffb83a' : isAlly(e.owner) ? (f > .5 ? '#3ddc5a' : f > .25 ? '#e8c43a' : '#e84a3a') : '#e84a3a'; ctx.fillRect(e.x - w / 2, yb, w * (building ? prog : f), 3); }
 }
@@ -241,7 +253,7 @@ function drawShip(ctx, e, z) {
   ctx.globalCompositeOperation = 'lighter';
   const mv = (e.fl & 1) ? 1 : .35;
   for (const [ex, ey, r] of sp.engines || []) { const wx = e.rx + ex * cs - ey * sn, wy = e.ry + ex * sn + ey * cs, len = r * (3 + mv * 6) * (.8 + Math.random() * .4); const gr = ctx.createRadialGradient(wx, wy, 0, wx, wy, len); const col = d.race === 'xeno' ? '170,255,80' : d.race === 'mek' ? '70,255,190' : '110,190,255'; gr.addColorStop(0, `rgba(${col},.95)`); gr.addColorStop(.35, `rgba(${col},.4)`); gr.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = gr; ctx.save(); ctx.translate(wx, wy); ctx.rotate(e.rface); ctx.scale(1.6, .6); ctx.translate(-wx, -wy); ctx.beginPath(); ctx.arc(wx - len * .5, wy, len, 0, 6.3); ctx.fill(); ctx.restore(); if ((e.fl & 1) && Math.random() < .25) part({ layer: -1, x: wx, y: wy, vx: -cs * 30, vy: -sn * 30, life: .6, max: .6, type: 'glow', size: r * 1.2, c: col }); }
-  if (e.fl & 2) { const mx = e.rx + Math.cos(e.rtf) * d.size * .4, my = e.ry + Math.sin(e.rtf) * d.size * .4; const gr = ctx.createRadialGradient(mx, my, 0, mx, my, 18); gr.addColorStop(0, 'rgba(255,240,200,.8)'); gr.addColorStop(1, 'rgba(255,160,60,0)'); ctx.fillStyle = gr; ctx.fillRect(mx - 18, my - 18, 36, 36); }
+  if (e.fl & 2) { const mx = e.rx + Math.cos(e.rtf) * d.size * .4, my = e.ry + Math.sin(e.rtf) * d.size * .4; glow(ctx, mx, my, 18, '255,200,110', .85); }
   ctx.globalCompositeOperation = 'source-over';
   // štít
   if (d.sh && e.sh > 0 && R.time - (e.hitT || -9) < 0) { }
@@ -327,7 +339,7 @@ function drawFx(ctx, layer, light) {
     else if (p.kind === 'lob') { const hh = Math.sin(k * 3.14) * Math.min(140, Math.hypot(p.x1 - p.x0, p.y1 - p.y0) * .4); const yy = y - hh; ctx.fillStyle = `rgba(${p.c},.95)`; ctx.beginPath(); ctx.arc(x, yy, 3.5, 0, 6.3); ctx.fill(); ctx.fillStyle = `rgba(${p.c},.25)`; ctx.beginPath(); ctx.arc(x, yy, 8, 0, 6.3); ctx.fill(); if (Math.random() < .5) part({ layer, x, y: yy, vx: 0, vy: 0, life: .5, max: .5, type: 'smoke', size: 4 }); light.push([x, yy, 40, p.c, .3]); }
     else if (p.kind === 'rocket' || p.kind === 'torpedo' || p.kind === 'sporeT') { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = '#ddd'; ctx.globalCompositeOperation = 'source-over'; ctx.fillRect(-4, -1.5, 8, 3); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(-6, 0, 0, -6, 0, 9); g.addColorStop(0, `rgba(${p.c},.9)`); g.addColorStop(1, `rgba(${p.c},0)`); ctx.fillStyle = g; ctx.fillRect(-16, -9, 20, 18); ctx.restore(); if (Math.random() < .8) part({ layer, x: x - Math.cos(ang) * 5, y: y - Math.sin(ang) * 5, vx: 0, vy: -4, life: .7, max: .7, type: 'smoke', size: 3.5, c: 'rgba(200,200,200' }); light.push([x, y, 30, p.c, .3]); }
     else if (p.kind === 'flame') { for (let i = 0; i < 3; i++) part({ layer, x, y, vx: (Math.random() - .5) * 30, vy: (Math.random() - .5) * 30, life: .4, max: .4, type: 'fire', size: 5 + k * 9 }); }
-    else if (p.kind === 'plasma' || p.kind === 'plasmaS' || p.kind === 'acid' || p.kind === 'acidS' || p.kind === 'bile') { const r = p.kind === 'plasmaS' ? 6 : 4; const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.5); g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.3, `rgba(${p.c},.9)`); g.addColorStop(1, `rgba(${p.c},0)`); ctx.fillStyle = g; ctx.fillRect(x - r * 3, y - r * 3, r * 6, r * 6); light.push([x, y, 36, p.c, .3]); }
+    else if (p.kind === 'plasma' || p.kind === 'plasmaS' || p.kind === 'acid' || p.kind === 'acidS' || p.kind === 'bile') { const r = p.kind === 'plasmaS' ? 6 : 4; glow(ctx, x, y, r * 3, p.c, .95); glow(ctx, x, y, r * 1.2, '255,255,255', .9); light.push([x, y, 36, p.c, .3]); }
     else { const L = p.kind === 'sniper' ? 40 : 14; ctx.strokeStyle = `rgba(${p.c},.9)`; ctx.lineWidth = p.kind === 'sniper' ? 2 : 1.6; ctx.beginPath(); ctx.moveTo(x - Math.cos(ang) * L, y - Math.sin(ang) * L); ctx.lineTo(x, y); ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = .8; ctx.stroke(); }
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -336,8 +348,8 @@ function drawFx(ctx, layer, light) {
     if (p.layer !== layer) continue; const k = p.life / p.max;
     if (p.type === 'smoke') { ctx.fillStyle = `${p.c || 'rgba(60,60,66'},${k * .5})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1.6 - k * .6), 0, 6.3); ctx.fill(); }
     else if (p.type === 'dust') { ctx.fillStyle = `rgba(170,150,120,${k * .35})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1.5 - k * .5), 0, 6.3); ctx.fill(); }
-    else if (p.type === 'fire') { ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size * 1.5); g.addColorStop(0, `rgba(255,${180 * k + 40 | 0},60,${k})`); g.addColorStop(1, 'rgba(255,60,10,0)'); ctx.fillStyle = g; ctx.fillRect(p.x - p.size * 1.5, p.y - p.size * 1.5, p.size * 3, p.size * 3); ctx.globalCompositeOperation = 'source-over'; light.push([p.x, p.y, p.size * 3, '255,150,60', k * .25]); }
-    else if (p.type === 'glow') { ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size); const c = p.c || '255,200,120'; g.addColorStop(0, `rgba(255,255,255,${k})`); g.addColorStop(.3, `rgba(${c},${k * .8})`); g.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = g; ctx.fillRect(p.x - p.size, p.y - p.size, p.size * 2, p.size * 2); ctx.globalCompositeOperation = 'source-over'; light.push([p.x, p.y, p.size * 2.5, c, k * .45]); }
+    else if (p.type === 'fire') { ctx.globalCompositeOperation = 'lighter'; glow(ctx, p.x, p.y, p.size * 1.6, `255,${Math.floor((180 * k + 40) / 20) * 20},60`, k); ctx.globalCompositeOperation = 'source-over'; light.push([p.x, p.y, p.size * 3, '255,150,60', k * .25]); }
+    else if (p.type === 'glow') { ctx.globalCompositeOperation = 'lighter'; const c = p.c || '255,200,120'; glow(ctx, p.x, p.y, p.size, c, k); glow(ctx, p.x, p.y, p.size * .4, '255,255,255', k); ctx.globalCompositeOperation = 'source-over'; light.push([p.x, p.y, p.size * 2.5, c, k * .45]); }
     else if (p.type === 'spark') { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(${p.c || '255,210,120'},${k})`; ctx.fillRect(p.x, p.y, 2, 2); ctx.globalCompositeOperation = 'source-over'; }
     else if (p.type === 'debris') { ctx.fillStyle = `rgba(${p.c || '60,60,66'},${Math.min(1, k * 2)})`; ctx.fillRect(p.x, p.y, p.size * .6, p.size * .6); }
     else if (p.type === 'ring') { ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = `rgba(${p.c || '255,220,160'},${k * .8})`; ctx.lineWidth = 2 + 3 * k; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 - k) + 4, 0, 6.3); ctx.stroke(); ctx.globalCompositeOperation = 'source-over'; }
