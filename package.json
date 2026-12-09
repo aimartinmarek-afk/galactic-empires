@@ -1,0 +1,8 @@
+{
+  "name": "galactic-empires",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": { "start": "node server/server.js", "test": "node tools/headless.js" },
+  "dependencies": { "ws": "^8.18.0" }
+}
