@@ -199,7 +199,7 @@ for (const race of RACE_LIST) {
     const d = { k: 'b', race, role, n: BO[race][role], era: b.era, w: b.w, h: b.h, hp: Math.round(b.hp * M.bhp), ar: role === 'turret' ? 4 : 2, at: 'struct', c: scaleCost(b.c, M.cost), time: b.time * (race === 'mek' ? .85 : race === 'xeno' ? .7 : 1),
       pop: b.pop || 0, power: race === 'xeno' ? (b.power > 0 ? b.power : 0) : pw, drop: b.drop, prod: b.prod && b.prod.map(r => `${race}_${r}`), prodShip: b.prodShip && b.prodShip.map(r => `${race}_s_${r}`),
       research: b.research, sight: b.sight || 7, regen: M.regen * .5, auto: race === 'xeno' ? 1 : 0, r: Math.max(b.w, b.h) * 16 };
-    if (b.w2) { d.w = { n: 1, splash: 0, ...b.w2 }; d.w.dmg = Math.round(d.w.dmg * M.tur * M.dmg); if (race === 'mek' && d.w.fx === 'tracer') d.w.fx = 'pbolt'; if (race === 'xeno' && d.w.fx === 'tracer') { d.w.fx = 'spine'; } if (race === 'mek' && d.w.fx === 'orbital') d.w.fx = 'ion'; if (race === 'xeno' && d.w.fx === 'orbital') d.w.fx = 'sporeO'; }
+    if (b.w2) { const fw = b.w; d.w = { n: 1, splash: 0, ...b.w2 }; Object.defineProperty(d.w, 'valueOf', { value: () => fw }); Object.defineProperty(d.w, 'toString', { value: () => String(fw) }); d.w.dmg = Math.round(d.w.dmg * M.tur * M.dmg); if (race === 'mek' && d.w.fx === 'tracer') d.w.fx = 'pbolt'; if (race === 'xeno' && d.w.fx === 'tracer') { d.w.fx = 'spine'; } if (race === 'mek' && d.w.fx === 'orbital') d.w.fx = 'ion'; if (race === 'xeno' && d.w.fx === 'orbital') d.w.fx = 'sporeO'; }
     reg(`${race}_b_${role}`, d);
   }
 }

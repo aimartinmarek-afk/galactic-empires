@@ -76,7 +76,7 @@ export function startLocal(setup, replay) {
   loop = setInterval(() => {
     const now = performance.now(), dt = Math.min(250, now - last); last = now; if (S.paused || !S.game) return;
     acc += dt * S.speed; let n = 0;
-    while (acc >= 50 && n < 8) { acc -= 50; S.game.step(); n++; if (S.game.tick % 2 === 0 || S.game.over) { applySnapshot(S.game.snapshot(0)); S.game.clearEvents(); } }
+    try { while (acc >= 50 && n < 8) { acc -= 50; S.game.step(); n++; if (S.game.tick % 2 === 0 || S.game.over) { applySnapshot(S.game.snapshot(0)); S.game.clearEvents(); } } } catch (e) { console.error('[GE sim]', e); (window.__geErrs = window.__geErrs || []).push('sim: ' + e.message + ' @ ' + ((e.stack || '').split('\n')[1] || '').trim()); }
     if (acc > 400) acc = 0;
   }, 25);
 }

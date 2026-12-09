@@ -14,7 +14,7 @@ let inGame = false, paused = false;
 
 initRender($('game')); buildHUD(); initInput();
 setChatHandler(txt => { if (S.mode === 'net') { net.ws.send(JSON.stringify({ t: 'chat', text: txt, team: txt.startsWith('/t ') ? true : false })); } else chatLine(S.info.players[S.pid].name, txt, S.info.players[S.pid].color); });
-H.menuCb = a => { if (a === 'pause') showPause(); else if (a === 'quit') quitToMenu(); };
+H.menuCb = a => { if (a === 'pause') { if (menu.classList.contains('overlay')) { menu.classList.remove('open', 'overlay'); menu.innerHTML = ''; S.paused = false; } else showPause(); } else if (a === 'quit') quitToMenu(); };
 
 // ---------------------------------------------------------------- pomocné UI
 const raceCard = (r, sel, attr) => { const R_ = RACES[r], l = L.lang === 'en' ? 1 : 0; return `<div class="rcard ${sel ? 'on' : ''}" ${attr}="${r}" style="--c:${R_.pal.accent}"><h4>${R_.n[l]}</h4><p>${R_.d[l]}</p><small>＋ ${R_.adv[l]}<br>－ ${R_.dis[l]}</small></div>`; };
@@ -75,7 +75,7 @@ function connect(cb) {
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host); net.ws = ws; S.ws = ws;
   ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', name: net.name, token: net.token })); cb && cb(); };
   ws.onclose = () => { if (inGame && S.mode === 'net') { toast('⚠ Disconnected – reconnecting…', 'err'); setTimeout(() => connect(), 1500); } };
-  ws.onmessage = ev => { const m = JSON.parse(ev.data); onNet(m); };
+  ws.onmessage = ev => { try { onNet(JSON.parse(ev.data)); } catch (e) { console.error('[GE net]', e); (window.__geErrs = window.__geErrs || []).push('net: ' + e.message); } };
 }
 function onNet(m) {
   switch (m.t) {
@@ -127,15 +127,19 @@ function lobbyMenu() {
 }
 // ---------------------------------------------------------------- smyčka
 let last = performance.now(), lastMM = 0;
+const errCount = {};
+function guard(name, f) { try { f(); } catch (e) { const k = name + e.message; errCount[k] = (errCount[k] || 0) + 1; if (errCount[k] <= 3) { console.error('[GE ' + name + ']', e); window.__geErrs = (window.__geErrs || []); window.__geErrs.push(name + ': ' + e.message + ' @ ' + ((e.stack || '').split('\n')[1] || '').trim()); } if (errCount[k] === 1 && name !== 'hud') toast('⚠ ' + name + ': ' + e.message, 'err'); } }
 function loop(now) {
+  requestAnimationFrame(loop);
   const dt = Math.min(.1, (now - last) / 1000); last = now;
-  if (inGame && S.info) {
-    camUpdate(dt); frame(dt); refreshHUD(); if (now - lastMM > 90) { drawMinimap(); lastMM = now; }
-    if (H.modal === 'planets' || H.modal === 'dipl') { if (now - (H.lastModal || 0) > 700) { renderModal(); H.lastModal = now; } }
+  if (!(inGame && S.info)) return;
+  guard('cam', () => camUpdate(dt)); guard('render', () => frame(dt)); guard('hud', () => refreshHUD());
+  if (now - lastMM > 90) { lastMM = now; guard('minimap', drawMinimap); }
+  guard('modal', () => { if (H.modal === 'planets' || H.modal === 'dipl') { if (now - (H.lastModal || 0) > 700) { renderModal(); H.lastModal = now; } } });
+  guard('over', () => {
     if (S.over && !S.overShown) { S.overShown = true; const win = S.snap.alive[S.pid] && S.over.team === S.info.players[S.pid].team; showGameOver(win); }
     if (S.snap && !S.snap.alive[S.pid] && !S.overShown && !S.deadShown) { S.deadShown = true; toast(t('defeat'), 'err'); }
-  }
-  requestAnimationFrame(loop);
+  });
 }
 window.addEventListener('contextmenu', e => e.preventDefault());
 window.GE = { S, R, sendCmd }; // pro ladění
