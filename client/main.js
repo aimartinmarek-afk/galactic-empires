@@ -80,12 +80,12 @@ function connect(cb) {
 function onNet(m) {
   switch (m.t) {
     case 'welcome': net.token = m.token; localStorage.setItem('ge_token', m.token); break;
-    case 'rooms': net.rooms = m.list; if (!inGame && !net.room && menu.dataset.screen === 'rooms') roomsMenu(); break;
+    case 'rooms': net.rooms = m.list; if (!inGame && !net.room && menu.dataset.screen === 'rooms') fillRooms(); break;
     case 'lobby': net.room = m.room; if (!inGame) lobbyMenu(); break;
     case 'error': toast({ badpw: 'Wrong password', full: 'Room full', started: 'Game already started' }[m.m] || m.m, 'err'); break;
     case 'start': stopLoopSingle(); S.mode = 'net'; S.ws = net.ws; initWorld(m.info, m.pid); net.room = net.room || {}; beginGame(); break;
     case 'snap': if (S.info) { applySnapshot(m.s); } break;
-    case 'chat': chatLine(m.from, m.text, m.color, m.sys); break;
+    case 'chat': { const lg = $('lcLog'); if (lg && !inGame) { const d = document.createElement('div'); d.textContent = (m.sys ? '' : m.from + ': ') + m.text; lg.appendChild(d); lg.scrollTop = 9999; } else chatLine(m.from, m.text, m.color, m.sys); break; }
     case 'closed': net.room = null; if (inGame) quitToMenu(); else roomsMenu(); break;
   }
 }
@@ -94,13 +94,17 @@ function multiMenu() {
   show(`<h2>${t('multi')}</h2><label>${t('name')} <input id="nName" value="${net.name}" maxlength="20"></label><p class="sub">${location.host || 'localhost'}</p><button class="big" id="nGo">${t('connect')}</button><button class="big sec" id="nBack">${t('back')}</button>`);
   $('nBack').onclick = mainMenu; $('nGo').onclick = () => { net.name = $('nName').value || 'Commander'; localStorage.setItem('ge_name', net.name); Audio.init(); connect(roomsMenu); };
 }
+function fillRooms() {
+  const box = $('roomList'); if (!box) return;
+  box.innerHTML = net.rooms.length ? net.rooms.map(r => `<div class="room"><b>${r.name.replace(/</g, '&lt;')}</b> ${r.priv ? '🔒' : ''}<span>${r.players}/${r.max}${r.started ? ' ▶' : ''}</span><button class="sm" data-j="${r.id}" ${r.started ? 'disabled' : ''}>${t('join')}</button></div>`).join('') : '<p class="sub">–</p>';
+  box.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { const r = net.rooms.find(x => x.id === +b.dataset.j); let pw = ''; if (r && r.priv) pw = prompt('Password') || ''; net.ws.send(JSON.stringify({ t: 'join', id: +b.dataset.j, pw })); });
+}
 function roomsMenu() {
-  menu.dataset.screen = 'rooms';
-  show(`<h2>${t('rooms')}</h2><div class="rooms">${net.rooms.length ? net.rooms.map(r => `<div class="room"><b>${r.name}</b> ${r.priv ? '🔒' : ''}<span>${r.players}/${r.max}${r.started ? ' ▶' : ''}</span><button class="sm" data-j="${r.id}" ${r.started ? 'disabled' : ''}>${t('join')}</button></div>`).join('') : '<p class="sub">–</p>'}</div>
-  <div class="airow"><input id="rName" placeholder="${t('create')}" value="${net.name}'s game"><input id="rPw" placeholder="${t('priv')}"><button class="sm" id="rCreate">${t('create')}</button></div><button class="big sec" id="rBack">${t('back')}</button>`);
-  $('rBack').onclick = () => { menu.dataset.screen = ''; mainMenu(); }; $('rCreate').onclick = () => { net.ws.send(JSON.stringify({ t: 'create', name: $('rName').value, pw: $('rPw').value, max: 8 })); };
-  document.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { const r = net.rooms.find(x => x.id === +b.dataset.j); let pw = ''; if (r.priv) pw = prompt('Password') || ''; net.ws.send(JSON.stringify({ t: 'join', id: r.id, pw })); });
-  net.ws.send(JSON.stringify({ t: 'rooms' }));
+  show(`<h2>${t('rooms')}</h2><div class="rooms" id="roomList"></div>
+  <div class="airow"><input id="rName" placeholder="${t('create')}" value="${net.name.replace(/"/g, '')}'s game"><input id="rPw" placeholder="${t('priv')}"><button class="sm" id="rCreate">${t('create')}</button></div><button class="big sec" id="rBack">${t('back')}</button>`);
+  menu.dataset.screen = 'rooms'; fillRooms();
+  $('rBack').onclick = () => { menu.dataset.screen = ''; if (net.ws) { try { net.ws.onclose = null; net.ws.close(); } catch { } net.ws = null; } mainMenu(); };
+  $('rCreate').onclick = () => { net.ws.send(JSON.stringify({ t: 'create', name: $('rName').value, pw: $('rPw').value, max: 8 })); };
 }
 function lobbyMenu() {
   menu.dataset.screen = 'lobby'; const r = net.room, l = L.lang === 'en' ? 1 : 0, mei = r.slots.findIndex(s => s.name === net.name && !s.ai), host = r.host === mei;
@@ -119,7 +123,7 @@ function lobbyMenu() {
   document.querySelectorAll('[data-st]').forEach(s => s.onchange = () => send({ t: 'slot', i: +s.dataset.st, team: +s.value })); document.querySelectorAll('[data-sc]').forEach(s => s.onchange = () => send({ t: 'slot', i: +s.dataset.sc, color: +s.value })); document.querySelectorAll('[data-sd]').forEach(s => s.onchange = () => send({ t: 'slot', i: +s.dataset.sd, ai: s.value }));
   document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => send({ t: 'kick', i: +b.dataset.k }));
   if (host) { $('lAi').onclick = () => send({ t: 'addai' }); $('lStart').onchange = e => send({ t: 'settings', start: e.target.value }); $('lSpeed').onchange = e => send({ t: 'settings', speed: +e.target.value }); $('lNeu').onchange = e => send({ t: 'settings', neutral: +e.target.value }); $('lStartBtn').onclick = () => send({ t: 'start' }); }
-  $('lLeave').onclick = () => { send({ t: 'leave' }); net.room = null; connect(roomsMenu); roomsMenu(); }; $('lcIn').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && e.target.value) { send({ t: 'chat', text: e.target.value }); e.target.value = ''; } };
+  $('lLeave').onclick = () => { send({ t: 'leave' }); net.room = null; roomsMenu(); }; $('lcIn').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && e.target.value) { send({ t: 'chat', text: e.target.value }); e.target.value = ''; } };
 }
 // ---------------------------------------------------------------- smyčka
 let last = performance.now(), lastMM = 0;

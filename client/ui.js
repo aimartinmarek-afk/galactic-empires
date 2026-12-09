@@ -122,7 +122,7 @@ export function initInput() {
     else if (e.button === 1) { ui.pan = { x: e.clientX, y: e.clientY }; e.preventDefault(); }
   });
   window.addEventListener('mousemove', e => {
-    ui.mouse = { x: e.clientX, y: e.clientY };
+    ui.mouse = { x: e.clientX, y: e.clientY }; ui.overCv = e.target === cv;
     if (ui.drag) { ui.drag.x1 = e.clientX; ui.drag.y1 = e.clientY; if (Math.hypot(ui.drag.x1 - ui.drag.x0, ui.drag.y1 - ui.drag.y0) > 6) ui.drag.active = true; }
     if (ui.pan) { const c = camFor(S.view); c.x -= (e.clientX - ui.pan.x) / c.z; c.y -= (e.clientY - ui.pan.y) / c.z; ui.pan = { x: e.clientX, y: e.clientY }; }
     if (e.target === cv) { const h = pickAt(e.clientX, e.clientY); ui.hoverId = h ? h.id : 0; ui.hoverPlanet = S.view === -1 ? (planetAt(e.clientX, e.clientY)?.id ?? -1) : -1; cv.style.cursor = ui.cmdMode || ui.placing ? 'crosshair' : (h && isEnemy(h.owner) && selEnts().length ? 'crosshair' : 'default'); }
@@ -155,6 +155,8 @@ export function initInput() {
     const b = H.cardBtns && H.cardBtns.find(x => x.key === k && !x.dis); if (b && !e.ctrlKey) { b.run(); e.preventDefault(); }
   });
   window.addEventListener('keyup', e => { H.keys[e.key.toLowerCase()] = false; });
+  const stopMove = () => { ui.overCv = false; ui.mouse = { x: -100, y: -100 }; for (const k in H.keys) H.keys[k] = false; ui.pan = null; };
+  document.documentElement.addEventListener('mouseleave', stopMove); window.addEventListener('blur', stopMove);
   let lastT = {}; window.dblTapStore = lastT;
 }
 function dblTap(n) { const now = performance.now(), l = window.dblTapStore[n] || 0; window.dblTapStore[n] = now; return now - l < 400; }
@@ -163,7 +165,7 @@ export function camUpdate(dt) {
   const c = camFor(S.view), k = H.keys, sp = 900 / c.z * dt * (k.shift ? 2 : 1), mx = S.ui.mouse.x, my = S.ui.mouse.y;
   let dx = 0, dy = 0;
   if (k['arrowleft'] || k.a) dx -= 1; if (k['arrowright'] || k.d) dx += 1; if (k['arrowup'] || k.w) dy -= 1; if (k['arrowdown'] || k.s) dy += 1;
-  if (document.body.classList.contains('ingame') && !document.querySelector('.modal.open')) { if (mx >= 0 && mx < 4) dx -= 1; if (mx > R.W - 4) dx += 1; if (my >= 0 && my < 4) dy -= 1; if (my > R.H - 4) dy += 1; }
+  if (S.ui.overCv && !S.ui.drag && !S.ui.pan && !document.querySelector('.modal.open') && document.hasFocus()) { if (mx >= 0 && mx < 5) dx -= 1; if (mx > R.W - 6) dx += 1; if (my >= 0 && my < 5) dy -= 1; if (my > R.H - 6) dy += 1; }
   c.x += dx * sp; c.y += dy * sp;
 }
 
