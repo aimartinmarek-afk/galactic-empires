@@ -23,7 +23,7 @@ export function initWorld(info, pid) {
 export function camFor(v) {
   let c = S.cams[v]; if (c) return c;
   if (v === -1) { const hp = S.planets[S.pid]; c = { x: hp ? hp.x : S.space.W / 2, y: hp ? hp.y : S.space.H / 2, z: .45 }; }
-  else { const p = S.planets[v]; const home = [...S.ents.values()].find(e => e.owner === S.pid && e.layer === v && defOf(e).k === 'b'); c = { x: home ? home.x : p.w * 16, y: home ? home.y : p.h * 16, z: 1.1 }; }
+  else { const p = S.planets[v]; const home = [...S.ents.values()].find(e => e.owner === S.pid && e.layer === v && defOf(e).k === 'b'); c = { x: home ? home.x : p.w * 16, y: home ? home.y : p.h * 16, z: 1.5 }; }
   S.cams[v] = c; return c;
 }
 // ---------- příjem snímků ----------

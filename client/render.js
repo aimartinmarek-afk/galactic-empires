@@ -2,9 +2,10 @@
 import { TILE, DEFS, TYPE_LIST, BIOMES, T, RACES, TPASS } from '../shared/data.js';
 import { S, camFor, defOf, isAlly, isEnemy, teamColor } from './state.js';
 import { bakedUnit, unitSprite, FRAMES } from './sprites_units.js';
-import { buildingSprite, buildingBaked, buildingTop, biomeAtlas, decoSprite, nodeSprite, planetSprite, spaceBackground, asteroidSprite } from './sprites_world.js';
-import { silhouette, newCanvas, hex, h2, fbm } from './px.js';
+import { biomeAtlas, decoSprite, planetSprite, spaceBackground, asteroidSprite } from './sprites_world.js';
+import { silhouette, newCanvas, hex, h2 } from './px.js';
 import { Audio } from './audio.js';
+import { buildingArt, turretArt, unitArt, decoArt, usesPixelDeco, nodeArt, chunkCanvas, terrainBudget, CHUNK } from './pixel/game.js';
 
 export const R = { cv: null, ctx: null, W: 0, H: 0, time: 0, parts: [], projs: [], decals: [], rings: [], lightCv: null, shadowCache: new WeakMap(), fogImg: null, spaceFog: null, shake: 0, snow: [], hover: null, minimapDirty: 0 };
 S.ui = S.ui || { drag: null, placing: null, cmdMode: null, hoverId: 0, mouse: { x: -100, y: -100 } };
@@ -25,11 +26,6 @@ export function clampCam() {
 const glowCache = new Map();
 function glowSprite(rgb) { let c = glowCache.get(rgb); if (!c) { c = newCanvas(64, 64); const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(.35, `rgba(${rgb},.45)`); gr.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); glowCache.set(rgb, c); } return c; }
 function glow(ctx, x, y, r, rgb, a) { ctx.globalAlpha = Math.max(0, Math.min(1, a)); ctx.drawImage(glowSprite(rgb), x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1; }
-function terrainNoise(p) {
-  if (p.noiseCv) return p.noiseCv; const W = p.w * 2, H = p.h * 2, cv = newCanvas(W, H), g = cv.getContext('2d'), im = g.createImageData(W, H), d = im.data;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const n = fbm(x * .045, y * .045, p.id * 31 + 7, 4), m = fbm(x * .18, y * .18, p.id * 13 + 3, 2); const v = Math.max(0, Math.min(255, 128 + (n - .5) * 230 + (m - .5) * 60)); const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
-  g.putImageData(im, 0, 0); p.noiseCv = cv; return cv;
-}
 const shadowOf = cv => { let s = R.shadowCache.get(cv); if (!s) { s = silhouette(cv, 'rgba(0,0,0,.45)'); R.shadowCache.set(cv, s); } return s; };
 const dirIdx = a => (((Math.round(a / 6.2832 * 16)) % 16) + 16) % 16;
 const teamOf = o => teamColor(o);
@@ -51,18 +47,19 @@ function drawPlanet(ctx, dt) {
   const x0 = Math.max(0, Math.floor((c.x - R.W / 2 / z) / TILE) - 1), x1 = Math.min(p.w - 1, Math.ceil((c.x + R.W / 2 / z) / TILE) + 1), y0 = Math.max(0, Math.floor((c.y - R.H / 2 / z) / TILE) - 1), y1 = Math.min(p.h - 1, Math.ceil((c.y + R.H / 2 / z) / TILE) + 3);
   const tiles = p.tiles, vis = p.vis, fr = Math.floor(R.time * 3), draws = [];
   const lava = B.liquid === 'lava';
+  // terén po blocích; než se blok vykreslí, použije se jednoduchá dlaždice
+  terrainBudget(24);
+  const CP = CHUNK * TILE;
+  for (let cy = Math.floor(y0 / CHUNK); cy <= Math.floor(y1 / CHUNK); cy++) for (let cx = Math.floor(x0 / CHUNK); cx <= Math.floor(x1 / CHUNK); cx++) {
+    const cv = chunkCanvas(p, cx, cy), w = Math.min(CHUNK, p.w - cx * CHUNK) * TILE, h = Math.min(CHUNK, p.h - cy * CHUNK) * TILE;
+    if (cv) { ctx.drawImage(cv, 0, 0, w, h, cx * CP, cy * CP, w + .6, h + .6); continue; }
+    for (let y = cy * CHUNK; y < Math.min(p.h, (cy + 1) * CHUNK); y++) for (let x = cx * CHUNK; x < Math.min(p.w, (cx + 1) * CHUNK); x++) { const t = tiles[y * p.w + x], row = t === T.ROUGH || t === T.ROCK ? 1 : t === T.SHALLOW ? 2 : t === T.DEEP ? 3 : 0; ctx.drawImage(atlas.cv, ((x * 7 + y * 13) & 3) * 32, row * 32, 32, 32, x * TILE, y * TILE, 33, 33); }
+  }
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * p.w + x, t = tiles[i]; if (!vis[i]) continue;
-    const hv = (x * 7 + y * 13 + (x * y)) & 3; let row = 0, v = hv;
-    if (t === T.ROUGH || t === T.ROCK) row = 1; else if (t === T.SHALLOW) { row = 2; v = (fr + x + y) & 3; } else if (t === T.DEEP) { row = 3; v = (fr + (x >> 1) + y) & 3; }
-    ctx.drawImage(atlas.cv, v * 32, row * 32, 32, 32, x * TILE, y * TILE, 33, 33);
-    if (t === T.GROUND || t === T.ROUGH || t === T.FOREST) { // břehy
-      const nb = [[0, -1, 0, 0, 33, 4], [0, 1, 0, 29, 33, 4], [-1, 0, 0, 0, 4, 33], [1, 0, 29, 0, 4, 33]];
-      for (const [dx, dy, ox, oy, w, h] of nb) { const ni = (y + dy) * p.w + x + dx; if (x + dx < 0 || y + dy < 0 || x + dx >= p.w || y + dy >= p.h) continue; const nt = tiles[ni]; if (nt === T.SHALLOW || nt === T.DEEP) { ctx.fillStyle = lava ? 'rgba(255,110,30,.35)' : 'rgba(10,40,70,.28)'; ctx.fillRect(x * TILE + ox, y * TILE + oy, w, h); } }
-    }
-    if (t === T.FOREST || t === T.ROCK) draws.push({ y: y * TILE + TILE, kind: 'deco', x: x * TILE + 16, tile: t, v: (x * 31 + y * 17) & 3, dim: vis[i] === 1 });
+    if (t === T.FOREST || t === T.ROCK) draws.push({ y: y * TILE + TILE - ((x * 13 + y * 7) % 9), kind: 'deco', x: x * TILE + 16 + ((x * 11 + y * 5) % 13) - 6, tile: t, v: (x * 31 + y * 17) & 3, dim: vis[i] === 1 });
+    if (t === T.FOREST && (x + y) % 2 === 0) draws.push({ y: y * TILE + 17, kind: 'deco', x: x * TILE + 2 + ((x * 5) % 9), tile: t, v: (x + y * 3) & 3, dim: vis[i] === 1 });
   }
-  { const nz = terrainNoise(p), nx0 = Math.max(0, x0), ny0 = Math.max(0, y0), nx1 = Math.min(p.w, x1 + 1), ny1 = Math.min(p.h, y1 + 1); if (nx1 > nx0 && ny1 > ny0) { ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = .75; ctx.imageSmoothingEnabled = true; ctx.drawImage(nz, nx0 * 2, ny0 * 2, (nx1 - nx0) * 2, (ny1 - ny0) * 2, nx0 * TILE, ny0 * TILE, (nx1 - nx0) * TILE, (ny1 - ny0) * TILE); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } }
   // lávové záře (aditivní)
   if (lava || B.liquid === 'acid') { ctx.globalCompositeOperation = 'lighter'; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * p.w + x; if (vis[i] && (tiles[i] === T.SHALLOW || tiles[i] === T.DEEP)) { const a = .05 + .05 * Math.sin(R.time * 2 + x * .7 + y * .5); ctx.fillStyle = lava ? `rgba(255,${90 + (tiles[i] === 3 ? 40 : 0)},10,${a})` : `rgba(120,255,40,${a * .7})`; ctx.fillRect(x * TILE - 6, y * TILE - 6, 44, 44); } } ctx.globalCompositeOperation = 'source-over'; }
   // sběr entit
@@ -76,7 +73,10 @@ function drawPlanet(ctx, dt) {
   draws.sort((a, b) => a.y - b.y);
   const light = [];
   for (const d of draws) {
-    if (d.kind === 'deco') { const cv = decoSprite(p.biome, d.tile === T.FOREST ? 'forest' : 'rock', d.v); ctx.globalAlpha = d.dim ? .7 : 1; ctx.drawImage(cv, d.x - cv.width / 2, d.y - cv.height + 6); ctx.globalAlpha = 1; if (B.deco === 'glowcap' || B.deco === 'crystal') light.push([d.x, d.y - 20, 40, B.deco === 'crystal' ? '150,120,255' : '60,200,255', .35]); }
+    if (d.kind === 'deco') { const kind = d.tile === T.FOREST ? 'forest' : 'rock'; ctx.globalAlpha = d.dim ? .7 : 1;
+      if (usesPixelDeco(p.biome, kind)) { const a = decoArt(p.biome, kind, d.v); softShadow(ctx, d.x + a.w * .16, d.y - 1, a.w * .46, a.w * .17); ctx.imageSmoothingEnabled = z * a.k < 1; ctx.drawImage(a.cv, d.x - a.w / 2, d.y - a.h + 4, a.w, a.h); ctx.imageSmoothingEnabled = false; }
+      else { const cv = decoSprite(p.biome, kind, d.v); ctx.drawImage(cv, d.x - cv.width / 2, d.y - cv.height + 6); }
+      ctx.globalAlpha = 1; if (B.deco === 'glowcap' || B.deco === 'crystal') light.push([d.x, d.y - 20, 40, B.deco === 'crystal' ? '150,120,255' : '60,200,255', .35]); }
     else if (d.kind === 'ent') drawEnt(ctx, d.e, light); else drawGhost(ctx, d.e);
   }
   // projektily, částice
@@ -130,20 +130,23 @@ function stepEnt(e, dt) {
   else if (e.def.k === 'u' && hpf < .35 && Math.random() < dt * 2) part({ layer: e.layer, x: e.rx, y: e.ry - 4, vx: 0, vy: -14, life: .9, max: .9, type: 'smoke', size: 4 });
   if (e.def.k === 'b' && !(e.fl & 4) && e.ex && e.ex.q && e.ex.q.length && Math.random() < dt * 2 && (e.def.role === 'factory' || e.def.role === 'hq')) part({ layer: e.layer, x: e.x + e.def.w * 8, y: e.y - e.def.h * 16 - 8, vx: 4, vy: -14, life: 2, max: 2, type: 'smoke', size: 5, c: 'rgba(210,210,215' });
 }
+function softShadow(ctx, x, y, rx, ry, a = .34) { ctx.fillStyle = `rgba(6,10,18,${a})`; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 6.3); ctx.fill(); }
+const artOf = e => { const moving = e.fl & 1 || (e.def.fly && e.def.k === 'u'); return unitArt(TYPE_LIST[e.ti], teamOf(e.owner), e.rface, e.rtf || 0, moving ? Math.floor(e.def.fly ? R.time * 8 + e.id : e.anim) : 0); };
+const groundY = e => e.ry + e.def.r * .4;
 function drawShadow(ctx, e) {
   const d = e.def;
-  if (d.k === 'b') { const w = d.w * TILE, h = d.h * TILE, o = (BH[d.role] || 18) * .55; ctx.fillStyle = 'rgba(0,0,0,.30)'; ctx.beginPath(); const x = e.x - w / 2, y = e.y - h / 2; ctx.moveTo(x, y + h); ctx.lineTo(x + o, y + h + o * .6); ctx.lineTo(x + w + o, y + h + o * .6); ctx.lineTo(x + w + o, y + o * .6); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h); ctx.closePath(); ctx.fill(); return; }
-  if (d.k === 'n') return;
-  if (S.view === -1) return;
-  const key = TYPE_LIST[e.ti], dir = dirIdx(e.rface), cv = bakedUnit(key, teamOf(e.owner), 'body', dir, Math.floor(e.anim) % (unitSprite(key).frames || 1)); if (!cv) return;
-  const off = d.fly ? 18 : 3; ctx.drawImage(shadowOf(cv), e.rx - cv.width / 2 + off * .8, e.ry - cv.height / 2 + off);
+  if (d.k === 'b') { const w = d.w * TILE, bottom = e.y + d.h * 16; softShadow(ctx, e.x + w * .16, bottom - d.h * 13, w * .62, d.h * 14, .3); return; }
+  if (d.k === 'n' || S.view === -1) return;
+  if (d.k === 's') { softShadow(ctx, e.rx + 14, e.ry + 22, d.size * .35, d.size * .16); return; }
+  const a = artOf(e);
+  if (d.fly) softShadow(ctx, e.rx + 12, groundY(e) + 8, a.w * .3, a.w * .13, .3);
+  else softShadow(ctx, e.rx + a.w * .1, groundY(e), Math.max(7, a.w * .38), Math.max(3, a.w * .15));
 }
-const BH = { hq: 30, housing: 20, power: 24, depot: 16, barracks: 20, factory: 26, lab: 22, spaceport: 22, turret: 12, radar: 14, orbital: 30 };
 function drawEnt(ctx, e, light) {
   const d = e.def;
-  if (d.k === 'n') { const cv = nodeSprite(d.res, e.id & 3), sc = .55 + .45 * Math.min(1, (e.ex?.[0] || 0) / 600); ctx.drawImage(cv, e.x - cv.width * sc / 2, e.y - cv.height * sc + 14, cv.width * sc, cv.height * sc); if (d.res === 'fuel' && Math.random() < .08) part({ layer: e.layer, x: e.x, y: e.y - 2, vx: 0, vy: -16, life: 1.5, max: 1.5, type: 'smoke', size: 5, c: 'rgba(160,230,70' }); if (d.res === 'crystal') light.push([e.x, e.y - 8, 30, '90,200,255', .3]); return; }
+  if (d.k === 'n') { const a = nodeArt(d.res, e.id & 3), sc = .55 + .45 * Math.min(1, (e.ex?.[0] || 0) / 600); ctx.imageSmoothingEnabled = camFor(S.view).z * a.k * sc < 1; ctx.drawImage(a.cv, e.x - a.w * sc / 2, e.y - a.h * sc + 14, a.w * sc, a.h * sc); ctx.imageSmoothingEnabled = false; if (d.res === 'fuel' && Math.random() < .08) part({ layer: e.layer, x: e.x, y: e.y - 2, vx: 0, vy: -16, life: 1.5, max: 1.5, type: 'smoke', size: 5, c: 'rgba(160,230,70' }); if (d.res === 'crystal') light.push([e.x, e.y - 8, 30, '90,200,255', .3]); return; }
   if (d.k === 'b') return drawBuilding(ctx, e, light, false);
-  const key = TYPE_LIST[e.ti], team = teamOf(e.owner), sp = unitSprite(key);
+  const key = TYPE_LIST[e.ti], team = teamOf(e.owner);
   const sel = S.sel.includes(e.id);
   if (sel || S.ui.hoverId === e.id) drawRing(ctx, e, sel);
   const fy = d.fly && d.k === 'u' ? -18 : 0;
@@ -153,16 +156,17 @@ function drawEnt(ctx, e, light) {
     if (tr) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, e.rx, e.ry + 10, 70, '255,160,70', .6); ctx.globalCompositeOperation = 'source-over'; }
     barOf(ctx, e, e.rx, e.ry - 30, 40); if (e.ex && e.ex.cg) cargoPips(ctx, e); light.push([e.rx, e.ry, 60, '255,200,120', .3]); return;
   }
-  const cv = bakedUnit(key, team, 'body', dirIdx(e.rface), Math.floor(e.anim) % sp.frames);
-  if (cv) ctx.drawImage(cv, Math.round(e.rx - cv.width / 2), Math.round(e.ry - cv.height / 2 + fy));
-  if (sp.turret) { const t = bakedUnit(key, team, 'turret', dirIdx(e.rtf), 0); if (t) ctx.drawImage(t, Math.round(e.rx - t.width / 2), Math.round(e.ry - t.height / 2 + fy)); }
+  const a = artOf(e), gy = groundY(e) + fy;
+  // barevný kroužek majitele pod nohama
+  if (!d.fly) { ctx.strokeStyle = team; ctx.globalAlpha = .55; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(e.rx, groundY(e), d.r * .85, d.r * .45, 0, 0, 6.3); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineWidth = 1; }
+  ctx.imageSmoothingEnabled = camFor(S.view).z * a.k < 1; ctx.drawImage(a.cv, e.rx + a.ox, gy + a.oy, a.w, a.h); ctx.imageSmoothingEnabled = false;
   if (e.fl & 16) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,220,100,.25)'; ctx.beginPath(); ctx.arc(e.rx, e.ry, d.r + 4, 0, 6.3); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
   if (d.fly && d.k === 'u') { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(120,200,255,.35)'; ctx.beginPath(); ctx.arc(e.rx - Math.cos(e.rface) * 12, e.ry - Math.sin(e.rface) * 12 + fy, 3, 0, 6.3); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
   if (e.fl & 2) { const a = e.rtf, mx = e.rx + Math.cos(a) * (d.r + 8), my = e.ry + Math.sin(a) * (d.r + 8) + fy; light.push([mx, my, 40, '255,190,90', .4]); ctx.globalCompositeOperation = 'lighter'; glow(ctx, mx, my, 12, '255,200,110', .95); ctx.globalCompositeOperation = 'source-over'; }
   if (e.fl & 32 && e.ex) { ctx.fillStyle = ['#c9a27a', '#5ad2ff', '#b8ff4a'][['iron', 'crystal', 'fuel'].indexOf(e.ex.ct)] || '#fff'; ctx.fillRect(e.rx - 3, e.ry - d.r - 8, 6, 5); ctx.strokeStyle = '#000'; ctx.strokeRect(e.rx - 3, e.ry - d.r - 8, 6, 5); }
   if (e.fl & 64 && Math.random() < .2) part({ layer: e.layer, x: e.rx + Math.cos(e.rface) * 14, y: e.ry + Math.sin(e.rface) * 14, vx: (Math.random() - .5) * 40, vy: -20 - Math.random() * 20, life: .4, max: .4, type: 'spark', size: 2 });
   if (e.fl & 1 && !d.fly && Math.random() < .15 && d.r > 14) part({ layer: e.layer, x: e.rx - Math.cos(e.rface) * d.r * .8, y: e.ry - Math.sin(e.rface) * d.r * .8 + 4, vx: 0, vy: -4, life: .8, max: .8, type: 'dust', size: 5 });
-  if (e.hp < d.hp || sel) barOf(ctx, e, e.rx, e.ry - d.r - 10 + fy, Math.max(20, d.r * 2));
+  if (e.hp < d.hp || sel) barOf(ctx, e, e.rx, Math.min(e.ry - d.r - 10 + fy, gy + a.oy - 5), Math.max(20, d.r * 2));
 }
 function barOf(ctx, e, x, y, w) {
   const d = e.def, f = Math.max(0, e.hp / d.hp); ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(x - w / 2 - 1, y - 1, w + 2, (d.sh ? 6 : 4)); ctx.fillStyle = isAlly(e.owner) ? (f > .5 ? '#3ddc5a' : f > .25 ? '#e8c43a' : '#e84a3a') : '#e84a3a'; ctx.fillRect(x - w / 2, y, w * f, 3);
@@ -174,27 +178,32 @@ function drawRing(ctx, e, sel) {
   if (d.k === 'b') ctx.rect(e.x - d.w * 16 - 2, e.y - d.h * 16 - 2 - 0, d.w * 32 + 4, d.h * 32 + 4); else ctx.ellipse(e.rx, e.ry + 3, r, r * .6, 0, 0, 6.3); ctx.stroke(); ctx.lineWidth = 1;
 }
 function drawBuilding(ctx, e, light, ghost) {
-  const d = e.def, key = TYPE_LIST[e.ti], s = buildingSprite(key), team = teamOf(e.owner), cv = buildingBaked(key, team), x = (e.x - d.w * 16) - 4, y = (e.y + d.h * 16) - (s.H - 4);
+  const d = e.def, key = TYPE_LIST[e.ti], team = teamOf(e.owner), s = buildingArt(key, team), bottom = e.y + d.h * 16 + 3, x = e.x - s.w / 2, y = bottom - s.h;
   const building = e.fl & 4, prog = e.ex?.pr ?? 1;
   if (!ghost && (S.sel.includes(e.id) || S.ui.hoverId === e.id)) drawRing(ctx, e, S.sel.includes(e.id));
-  ctx.save(); if (ghost) ctx.globalAlpha = .6;
+  ctx.save(); if (ghost) ctx.globalAlpha = .6; ctx.imageSmoothingEnabled = camFor(S.view).z * s.k < 1;
   if (building) {
-    if (d.auto) { const sc = .35 + .65 * prog; ctx.translate(e.x, e.y + d.h * 16); ctx.scale(sc, sc); ctx.translate(-e.x, -(e.y + d.h * 16)); ctx.drawImage(cv, x, y); }
-    else { const vis = Math.max(2, Math.floor(s.H * prog)); ctx.drawImage(cv, 0, s.H - vis, s.W, vis, x, y + s.H - vis, s.W, vis); ctx.strokeStyle = 'rgba(255,180,60,.8)'; ctx.lineWidth = 1; ctx.strokeRect(e.x - d.w * 16, e.y - d.h * 16 + s.H - vis - BH[d.role], d.w * 32, d.h * 32); ctx.beginPath(); ctx.moveTo(e.x - d.w * 16, e.y + d.h * 16); ctx.lineTo(e.x - d.w * 16, y + s.H - vis); ctx.moveTo(e.x + d.w * 16, e.y + d.h * 16); ctx.lineTo(e.x + d.w * 16, y + s.H - vis); ctx.stroke(); if (Math.random() < .3) part({ layer: e.layer, x: e.x + (Math.random() - .5) * d.w * 28, y: e.y + d.h * 14 - s.H * prog, vx: (Math.random() - .5) * 60, vy: -20, life: .35, max: .35, type: 'spark', size: 2 }); }
-  } else ctx.drawImage(cv, x, y);
+    if (d.auto) { const sc = .35 + .65 * prog; ctx.drawImage(s.cv, e.x - s.w * sc / 2, bottom - s.h * sc, s.w * sc, s.h * sc); }
+    else {
+      const vis = Math.max(2, Math.floor(s.cv.height * prog)), top = bottom - vis * s.k;
+      ctx.drawImage(s.cv, 0, s.cv.height - vis, s.cv.width, vis, x, top, s.w, vis * s.k);
+      ctx.strokeStyle = 'rgba(255,180,60,.8)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, bottom); ctx.lineTo(x, top); ctx.lineTo(x + s.w, top); ctx.lineTo(x + s.w, bottom); ctx.stroke();
+      if (Math.random() < .3) part({ layer: e.layer, x: e.x + (Math.random() - .5) * s.w, y: top, vx: (Math.random() - .5) * 60, vy: -20, life: .35, max: .35, type: 'spark', size: 2 });
+    }
+  } else ctx.drawImage(s.cv, x, y, s.w, s.h);
+  const gunY = bottom - s.topY;
+  if (s.turret && !building) { const t = turretArt(key, team, e.rtf || 0), k = .62, sink = d.race === 'terran' ? 14 : 8; ctx.drawImage(t.cv, e.x - t.ax * k, gunY - (t.ay - sink) * k, t.cv.width * k, t.cv.height * k); }
   ctx.restore();
   if (!building && !ghost) {
-    const top = s.topKind; const hg = BH[d.role] || 18;
-    if (top) { const ang = top === 'dish' ? R.time * 1.3 : (e.rtf || 0), tc = buildingTop(key, team, ang); if (tc) ctx.drawImage(tc, Math.round(e.x - tc.width / 2), Math.round(e.y - hg - tc.height / 2 + (top === 'orb' ? 6 : 0))); }
-    const prod = e.ex && e.ex.q && e.ex.q.length; const blink = Math.sin(R.time * 6) > 0;
-    if (prod) { light.push([e.x, e.y, 70, RACES[d.race].style === 'organic' ? '180,255,60' : '255,190,90', .4]); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = blink ? 'rgba(255,220,100,.9)' : 'rgba(255,120,40,.5)'; ctx.fillRect(e.x - d.w * 16 + 6, e.y - d.h * 16 - hg + 6, 4, 4); ctx.globalCompositeOperation = 'source-over'; }
-    if (d.role === 'power' || d.role === 'orbital' || d.role === 'hq') light.push([e.x, e.y - 10, 90, RACES[d.race].style === 'steel' ? '110,200,255' : RACES[d.race].style === 'machine' ? '60,255,180' : '190,255,70', .35]);
-    if (d.role === 'power') { ctx.globalCompositeOperation = 'lighter'; const a = .5 + .2 * Math.sin(R.time * 4); const c = hex(RACES[d.race].pal.glow); glow(ctx, e.x, e.y - hg, 28, `${c[0]},${c[1]},${c[2]}`, a); ctx.globalCompositeOperation = 'source-over'; }
-    if (e.fl & 2) { const a = e.rtf, mx = e.x + Math.cos(a) * 26, my = e.y - hg + Math.sin(a) * 26; ctx.globalCompositeOperation = 'lighter'; glow(ctx, mx, my, 14, '255,200,110', .95); ctx.globalCompositeOperation = 'source-over'; }
+    const style = RACES[d.race].style, tc = hex(team), rgbT = `${tc[0]},${tc[1]},${tc[2]}`;
+    const prod = e.ex && e.ex.q && e.ex.q.length, blink = Math.sin(R.time * 6) > 0;
+    if (prod) { light.push([e.x, e.y, 70, style === 'organic' ? '200,120,255' : '255,190,90', .4]); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = blink ? 'rgba(255,220,100,.9)' : 'rgba(255,120,40,.5)'; ctx.fillRect(x + 6, y + s.h * .35, 4, 4); ctx.globalCompositeOperation = 'source-over'; }
+    if (d.role === 'power' || d.role === 'orbital' || d.role === 'hq') { light.push([e.x, e.y - 10, 90, rgbT, .35]); ctx.globalCompositeOperation = 'lighter'; glow(ctx, e.x, y + s.h * .3, 26, rgbT, .16 + .07 * Math.sin(R.time * 4 + e.id)); ctx.globalCompositeOperation = 'source-over'; }
+    if (e.fl & 2) { const a = e.rtf, mx = e.x + Math.cos(a) * 24, my = gunY - 6 + Math.sin(a) * 15; ctx.globalCompositeOperation = 'lighter'; glow(ctx, mx, my, 14, '255,200,110', .95); ctx.globalCompositeOperation = 'source-over'; }
   }
-  if (e.hp < d.hp || S.sel.includes(e.id) || building) { const w = d.w * 28, f = e.hp / d.hp, yb = e.y - d.h * 16 - (BH[d.role] || 18) - 6; ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(e.x - w / 2 - 1, yb - 1, w + 2, 5); ctx.fillStyle = building ? '#ffb83a' : isAlly(e.owner) ? (f > .5 ? '#3ddc5a' : f > .25 ? '#e8c43a' : '#e84a3a') : '#e84a3a'; ctx.fillRect(e.x - w / 2, yb, w * (building ? prog : f), 3); }
+  if (e.hp < d.hp || S.sel.includes(e.id) || building) { const w = d.w * 28, f = e.hp / d.hp, yb = y - 6; ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(e.x - w / 2 - 1, yb - 1, w + 2, 5); ctx.fillStyle = building ? '#ffb83a' : isAlly(e.owner) ? (f > .5 ? '#3ddc5a' : f > .25 ? '#e8c43a' : '#e84a3a') : '#e84a3a'; ctx.fillRect(e.x - w / 2, yb, w * (building ? prog : f), 3); }
 }
-function drawGhost(ctx, e) { if (e.def.k === 'b') drawBuilding(ctx, e, [], true); else if (e.def.k === 'n') { const cv = nodeSprite(e.def.res, e.id & 3); ctx.globalAlpha = .75; ctx.drawImage(cv, e.x - cv.width * .3, e.y - cv.height * .55 + 14, cv.width * .6, cv.height * .6); ctx.globalAlpha = 1; } }
+function drawGhost(ctx, e) { if (e.def.k === 'b') drawBuilding(ctx, e, [], true); else if (e.def.k === 'n') { const a = nodeArt(e.def.res, e.id & 3); ctx.globalAlpha = .75; ctx.drawImage(a.cv, e.x - a.w * .3, e.y - a.h * .6 + 14, a.w * .6, a.h * .6); ctx.globalAlpha = 1; } }
 
 // ---------------------------------------------------------------- vesmír
 function drawSpace(ctx, dt) {
@@ -365,7 +374,7 @@ function drawOverlayUI(ctx) {
     const d = DEFS[u.placing.key], w = toWorld(u.mouse.x, u.mouse.y), tx = Math.floor(w.x / TILE - d.w / 2 + .5), ty = Math.floor(w.y / TILE - d.h / 2 + .5), p = S.planets[S.view], c = camFor(S.view), z = c.z;
     u.placing.tx = tx; u.placing.ty = ty; let ok = true;
     for (let y = 0; y < d.h; y++) for (let x = 0; x < d.w; x++) { const i = (ty + y) * p.w + tx + x; const t = p.tiles[i]; const bad = tx + x < 1 || ty + y < 1 || tx + x >= p.w - 1 || ty + y >= p.h - 1 || t === T.DEEP || t === T.SHALLOW || t === T.FOREST || t === T.ROCK || blockedClient(tx + x, ty + y); if (bad) ok = false; const s = toScreen((tx + x) * TILE, (ty + y) * TILE); ctx.fillStyle = bad ? 'rgba(255,60,60,.4)' : 'rgba(60,255,120,.3)'; ctx.fillRect(s.x, s.y, TILE * z, TILE * z); }
-    u.placing.ok = ok; const s = buildingSprite(u.placing.key), cv = buildingBaked(u.placing.key, teamOf(S.pid)), sp = toScreen(tx * TILE - 4, (ty + d.h) * TILE - (s.H - 4)); ctx.globalAlpha = .65; ctx.drawImage(cv, sp.x, sp.y, cv.width * z, cv.height * z); ctx.globalAlpha = 1;
+    u.placing.ok = ok; const a = buildingArt(u.placing.key, teamOf(S.pid)), sp = toScreen(tx * TILE + d.w * 16 - a.w / 2, (ty + d.h) * TILE + 3 - a.h); ctx.globalAlpha = .65; ctx.drawImage(a.cv, sp.x, sp.y, a.w * z, a.h * z); ctx.globalAlpha = 1;
   }
 }
 function blockedClient(tx, ty) { for (const e of S.ents.values()) { if (e.layer !== S.view) continue; const d = e.def; if (d.k === 'b') { if (tx >= ((e.x / TILE) - d.w / 2) && tx < ((e.x / TILE) + d.w / 2) && ty >= ((e.y / TILE) - d.h / 2) && ty < ((e.y / TILE) + d.h / 2)) return true; } else if (d.k === 'n') { if (Math.floor(e.x / TILE) === tx && Math.floor(e.y / TILE) === ty) return true; } } for (const e of S.mem.values()) { if (e.layer !== S.view) continue; const d = e.def; if (d.k === 'b' && tx >= ((e.x / TILE) - d.w / 2) && tx < ((e.x / TILE) + d.w / 2) && ty >= ((e.y / TILE) - d.h / 2) && ty < ((e.y / TILE) + d.h / 2)) return true; } return false; }

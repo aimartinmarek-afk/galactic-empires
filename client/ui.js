@@ -2,8 +2,9 @@
 import { TILE, DEFS, TYPE_LIST, TYPE_IDX, TECHS, RACES, BIOMES, RES, PLAYER_COLORS } from '../shared/data.js';
 import { S, camFor, defOf, me, isAlly, isEnemy, sendCmd, selEnts, ownCountOn, orbitShips, teamColor } from './state.js';
 import { R, toWorld, toScreen, clampCam } from './render.js';
-import { bakedUnit, unitSprite } from './sprites_units.js';
-import { buildingSprite, buildingBaked, biomeAtlas } from './sprites_world.js';
+import { bakedUnit } from './sprites_units.js';
+import { buildingArt, unitArt } from './pixel/game.js';
+import { biomeAtlas } from './sprites_world.js';
 import { newCanvas } from './px.js';
 import { t, L } from './i18n.js';
 import { Audio } from './audio.js';
@@ -19,8 +20,8 @@ const icons = new Map();
 function iconFor(key, size = 44) {
   const k = key + size; let c = icons.get(k); if (c) return c;
   const d = DEFS[key], cv = newCanvas(size, size), g = cv.getContext('2d'); g.imageSmoothingEnabled = false; const team = teamColor(S.pid);
-  let src; if (d.k === 'b') src = buildingBaked(key, team); else src = bakedUnit(key, team, 'body', 0, 0);
-  if (src) { const sc = Math.min(size / src.width, size / src.height, 3); const w = src.width * sc, h = src.height * sc; g.drawImage(src, (size - w) / 2, (size - h) / 2, w, h); if (d.k === 'u' && unitSprite(key).turret) { const tt = bakedUnit(key, team, 'turret', 0, 0); g.drawImage(tt, (size - w) / 2, (size - h) / 2, w, h); } }
+  const src = d.k === 'b' ? buildingArt(key, team).cv : d.k === 'u' ? unitArt(key, team, d.race === 'terran' ? 0 : .8, d.race === 'terran' ? 0 : .8, 0).cv : bakedUnit(key, team, 'body', 0, 0);
+  if (src) { const sc = Math.min(size / src.width, size / src.height, 3); const w = src.width * sc, h = src.height * sc; g.imageSmoothingEnabled = sc < 1; g.drawImage(src, (size - w) / 2, (size - h) / 2, w, h); }
   icons.set(k, cv); return cv;
 }
 export function resetIcons() { icons.clear(); }
