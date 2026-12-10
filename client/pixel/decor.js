@@ -47,7 +47,7 @@ function flags() {
 // dlaždice 32×32 na pozici (u, v) v ploše; edges = bity (1 sever, 2 východ, 4 jih, 8 západ), kde dlažba končí
 export function paveTile(race, u, v, edges) {
   return once(`p|${race}|${u}|${v}|${edges}`, () => canvas(32, 32, d => {
-    const mek = race === 'mek', base = mek ? [70, 78, 90] : [152, 138, 124], { map, gap, N } = flags();
+    const krys = race === 'krys', mek = race === 'mek' || krys, base = krys ? [104, 88, 138] : mek ? [70, 78, 90] : [152, 138, 124], { map, gap, N } = flags();
     for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
       const gx = u * 32 + x, gy = v * 32 + y, i = gy * N + gx, stone = map[i], wx = gx, wy = gy;
       let k = .86 + hash(stone, 7, 3) * .24 + (hash(wx, wy, 1) - .5) * .13 + (vnoise(wx / 5, wy / 5, 3) - .5) * .2;
@@ -55,7 +55,7 @@ export function paveTile(race, u, v, edges) {
       if (gap[i] < 1.5) k *= .6; else if (up !== stone) k *= 1.2; else if (down !== stone) k *= .82;
       let c = base.map(n => n * k);
       if (gap[i] < 1.5 && !mek && vnoise(wx / 9, wy / 9, 17) > .63) c = [92, 112, 48];
-      if (mek && gap[i] < 1 && vnoise(wx / 20, wy / 20, 23) > .66) c = [64, 220, 200];
+      if (mek && gap[i] < 1 && vnoise(wx / 20, wy / 20, 23) > .66) c = krys ? [178, 128, 255] : [64, 220, 200];
       const dist = Math.min(edges & 1 ? y : 99, edges & 2 ? 31 - x : 99, edges & 4 ? 31 - y : 99, edges & 8 ? x : 99);
       let alpha = 255;
       // zaoblené vnější rohy

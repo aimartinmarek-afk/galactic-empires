@@ -271,6 +271,11 @@ function shipPainter(role, race, L) {
     for (let i = 0; i < Math.floor(L / 10); i++) { const x = c - L * .4 + i * (L * .8 / Math.floor(L / 10)), w = inner(i / Math.floor(L / 10) * .9 + .05) * .6 * (i % 2 ? 1 : -1); p.fill(p.mask().ell(x, c + w, Math.max(1.6, L / 40)), pl.accent, { z: 8, em: true, bevel: 2 }); }
     p.dline(c - L * .4, c, c + L * .38, c, pl.accent, { em: false });
   }
+  if (st === 'crystal') { // krystalové hroty a zářící jádro
+    const n = Math.max(2, Math.floor(L / 22));
+    for (let i = 0; i < n; i++) { const x = c - L * .3 + i * (L * .6 / n), w = inner(i / n * .8 + .1); for (const sg of [-1, 1]) p.fill(p.mask().poly([[x, c + sg * w * .3], [x + L * .05, c + sg * (w + L * .05)], [x + L * .09, c + sg * w * .3]]), '#b184f0', { z: 8, bevel: 2 }); }
+    p.fill(p.mask().poly([[c - L * .12, c], [c + L * .04, c - wid * .28], [c + L * .2, c], [c + L * .04, c + wid * .28]]), '#58a8e8', { z: 9, bevel: 3 });
+  }
   // role-specifické prvky
   if (role === 'probe') { p.fill(p.mask().ell(c + L * .12, c, L * .16, L * .16), pl.dark, { z: 8, bevel: 2 }); p.fill(p.mask().ell(c + L * .12, c, L * .08, L * .08), pl.glow, { z: 9, em: true }); ex(c - L * .32, c, 2.2); }
   else if (role === 'fighter') { p.fill(p.mask().ell(c + L * .12, c, L * .13, wid * .18), '#7ad0ff', { z: 8, bevel: 2, em: st !== 'steel' }); ex(c - L * .36, c - wid * .12, 2.2); ex(c - L * .36, c + wid * .12, 2.2); mounts.push([L * .26, -wid * .18, 1.5], [L * .26, wid * .18, 1.5]); }

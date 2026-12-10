@@ -1,5 +1,5 @@
 // HUD, ovládání myší a klávesnicí, příkazová karta, minimapa, panely (technologie, planety/flotily, diplomacie).
-import { TILE, DEFS, TYPE_LIST, TYPE_IDX, TECHS, RACES, BIOMES, RES, PLAYER_COLORS } from '../shared/data.js';
+import { TILE, DEFS, TYPE_LIST, TYPE_IDX, TECHS, RACES, BIOMES, RES, RES_COLORS, PLAYER_COLORS } from '../shared/data.js';
 import { S, camFor, defOf, me, isAlly, isEnemy, sendCmd, selEnts, ownCountOn, orbitShips, teamColor } from './state.js';
 import { R, toWorld, toScreen, clampCam } from './render.js';
 import { bakedUnit } from './sprites_units.js';
@@ -206,7 +206,7 @@ export function refreshHUD(force) {
   $('racebadge').innerHTML = `<span class="dot" style="background:${teamColor(S.pid)}"></span>${race.n[lang === 'en' ? 1 : 0]} <small>${me().name}</small>`;
   const labs = lang === 'en' ? race.labelsEn : race.labels, rr = s.res;
   const pw = s.pw, pwOk = pw[0] >= pw[1];
-  $('res').innerHTML = `<div class="chip r0" title="${labs[0]}"><i></i>${fmt(rr.iron)}</div><div class="chip r1" title="${labs[1]}"><i></i>${fmt(rr.crystal)}</div><div class="chip r2" title="${labs[2]}"><i></i>${fmt(rr.fuel)}</div><div class="chip en ${pwOk ? '' : 'bad'}" title="${t('energy')}"><i></i>${Math.floor(pw[0])}/${Math.ceil(pw[1])}</div><div class="chip pop ${s.pop[0] >= s.pop[1] ? 'bad' : ''}" title="${t('pop')}"><i></i>${s.pop[0]} / ${s.pop[1]}</div>`;
+  $('res').innerHTML = RES.map((r, n) => `<div class="chip r${n}" title="${labs[n]}"><i></i>${fmt(rr[r])}</div>`).join('') + `<div class="chip en ${pwOk ? '' : 'bad'}" title="${t('energy')}"><i></i>${Math.floor(pw[0])}/${Math.ceil(pw[1])}</div><div class="chip pop ${s.pop[0] >= s.pop[1] ? 'bad' : ''}" title="${t('pop')}"><i></i>${s.pop[0]} / ${s.pop[1]}</div>`;
   $('eraTag').textContent = `${t('era')} ${s.era} · ${t('eras')[s.era - 1]}`;
   const sec = Math.floor(s.tick / 20); $('clock').textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
   // záložky pohledů
@@ -220,6 +220,9 @@ export function refreshHUD(force) {
 }
 function handleNote(n) {
   if (n.k === 'attack') { toast('⚠ ' + t('under_attack'), 'warn'); S.alertPos = n; Audio.fx('alert', 'x'); }
+  else if (n.k === 'crate' || n.k === 'meteor') { toast(`${n.k === 'crate' ? '📦' : '☄'} ${t(n.k)} – ${S.planets[n.l].name} (${t('jump')})`, n.k === 'crate' ? 'ok' : 'warn'); S.alertPos = n; Audio.fx(n.k === 'crate' ? 'done' : 'alert', 'x'); }
+  else if (n.k === 'loot') { toast(`📦 ${t('loot')}: +${n.amt} ${t(n.res)}`, 'ok'); Audio.fx('done', 'x'); }
+  else if (n.k === 'rank') { toast(`${'★'.repeat(n.r)} ${t('promoted')}`, 'ok'); Audio.fx('done', 'x'); }
   else if (n.k === 'err') { toast(t('err_' + n.m) || n.m, 'err'); Audio.fx('alert', 'x'); }
   else if (n.k === 'landed') toast('🛬 ' + t('landed_ok') + ' – ' + S.planets[n.l].name, 'ok');
   else if (n.k === 'colony') toast('🌍 ' + t('colony_ok'), 'ok');
@@ -253,8 +256,11 @@ export function drawMinimap() {
   if (!m) { m = newCanvas(p.w, p.h); const mg = m.getContext('2d'), B = BIOMES[p.biome], cols = [B.g[0], B.r[0], B.sh[0], B.dp[0], B.fo[0], B.rk[0]]; for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { mg.fillStyle = cols[p.tiles[y * p.w + x]]; mg.fillRect(x, y, 1, 1); } H.mmCache[S.view] = m; }
   g.drawImage(m, 0, 0, W, W); const sc = W / (p.w * TILE);
   const vis = p.vis; if (p.fogCanvas) g.drawImage(p.fogCanvas, 0, 0, W, W);
-  for (const e of S.ents.values()) { if (e.layer !== S.view) continue; const d = e.def; if (d.k === 'n') { if (vis[((e.y / TILE) | 0) * p.w + ((e.x / TILE) | 0)] > 0) { g.fillStyle = ['#c9a27a', '#5ad2ff', '#b8ff4a'][RES.indexOf(d.res)]; g.fillRect(e.x * sc - 1, e.y * sc - 1, 2, 2); } continue; } g.fillStyle = teamColor(e.owner); const s = d.k === 'b' ? Math.max(3, d.w * 32 * sc) : 2.5; g.fillRect(e.x * sc - s / 2, e.y * sc - s / 2, s, s); }
+  for (const e of S.ents.values()) { if (e.layer !== S.view) continue; const d = e.def; if (d.k === 'n') { if (vis[((e.y / TILE) | 0) * p.w + ((e.x / TILE) | 0)] > 0) { g.fillStyle = RES_COLORS[RES.indexOf(d.res)]; g.fillRect(e.x * sc - 1, e.y * sc - 1, 2, 2); } continue; } g.fillStyle = teamColor(e.owner); const s = d.k === 'b' ? Math.max(3, d.w * 32 * sc) : 2.5; g.fillRect(e.x * sc - s / 2, e.y * sc - s / 2, s, s); }
   for (const e of S.mem.values()) if (e.layer === S.view && e.def.k === 'b' && !S.ents.has(e.id)) { g.fillStyle = teamColor(e.owner); g.globalAlpha = .6; g.fillRect(e.x * sc - 2, e.y * sc - 2, 4, 4); g.globalAlpha = 1; }
+  const blink = Math.floor(performance.now() / 300) & 1;
+  for (const [, l, x, y] of S.snap?.cr || []) if (l === S.view) { g.fillStyle = blink ? '#ffe040' : '#fff'; g.fillRect(x * sc - 3, y * sc - 3, 6, 6); }
+  for (const [l, x, y, r] of S.snap?.mt || []) if (l === S.view) { g.strokeStyle = blink ? '#ff5030' : '#ffb080'; g.lineWidth = 2; g.beginPath(); g.arc(x * sc, y * sc, Math.max(4, r * sc), 0, 6.3); g.stroke(); }
   const c = camFor(S.view), w = R.W / c.z * sc, h = R.H / c.z * sc; g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(c.x * sc - w / 2, c.y * sc - h / 2, w, h);
 }
 // ---------------------------------------------------------------- orbitální pruh
@@ -269,7 +275,7 @@ function buildOrbit() {
 }
 // ---------------------------------------------------------------- panel výběru
 function buildSel() {
-  const box = $('selpanel'), sel = selEnts(); const key = sel.map(e => `${e.id}:${Math.ceil(e.hp / 10)}:${(e.ex?.cg?.length) || 0}:${e.fl & 4}:${e.ex?.q ? e.ex.q.map(i => i[0] + '.' + Math.floor(i[1] * 20) + '.' + i[2]).join('/') : ''}:${e.ex?.rs ? Math.floor(e.ex.rs[1] * 20) : ''}`).join(',') + S.view + S.snap.era; if (box.dataset.k === key) return; box.dataset.k = key; box.innerHTML = '';
+  const box = $('selpanel'), sel = selEnts(); const key = sel.map(e => `${e.id}:${Math.ceil(e.hp / 10)}:${(e.ex?.cg?.length) || 0}:${e.fl & 4}:${e.fl >> 8}:${e.ex?.q ? e.ex.q.map(i => i[0] + '.' + Math.floor(i[1] * 20) + '.' + i[2]).join('/') : ''}:${e.ex?.rs ? Math.floor(e.ex.rs[1] * 20) : ''}`).join(',') + S.view + S.snap.era; if (box.dataset.k === key) return; box.dataset.k = key; box.innerHTML = '';
   if (!sel.length) { box.innerHTML = `<div class="empty">${t('nothing')}<br><small>${L.lang === 'en' ? 'Tab switches between space and planets – selected units stay selected.' : 'Tab přepíná mezi vesmírem a planetou – výběr zůstává zachován.'}</small></div>`; return; }
   const first = sel[0], d = first.def;
   const port = el('div', 'portrait'); const pc = newCanvas(96, 96); const g = pc.getContext('2d'); g.imageSmoothingEnabled = false; const ic = iconFor(TYPE_LIST[first.ti], 48); g.drawImage(ic, 0, 0, 96, 96); port.appendChild(pc); box.appendChild(port);
@@ -283,12 +289,12 @@ function buildSel() {
 }
 function statLine(e) {
   const d = e.def; if (d.k === 'b') { const own = S.snap; return `${t('pop')} +${d.pop || 0} · ${t('energy')} ${d.power > 0 ? '+' : ''}${Math.round(d.power || 0)}` + (e.fl & 4 ? ` · ${Math.round((e.ex?.pr || 0) * 100)}%` : ''); }
-  const w = d.w; let s = `⚔ ${w ? Math.round(w.dmg * (w.n || 1) / w.cd * 10) / 10 + ' dps' : '–'} · 🛡 ${d.ar} · ⏱ ${Math.round(d.spd)}`; if (w) s += ` · ◎ ${Math.round(w.rng)}`; if (d.cap) s += ` · 📦 ${d.cap}`; return s;
+  const w = d.w; let s = `⚔ ${w ? Math.round(w.dmg * (w.n || 1) / w.cd * 10) / 10 + ' dps' : '–'} · 🛡 ${d.ar} · ⏱ ${Math.round(d.spd)}`; if (w) s += ` · ◎ ${Math.round(w.rng)}`; if (d.cap) s += ` · 📦 ${d.cap}`; const rank = (e.fl >> 8) & 3; if (rank) s += ` · ${'★'.repeat(rank)} ${t('veteran')} (+${rank * 15}% ⚔, +${rank * 10}% 🛡)`; return s;
 }
 // ---------------------------------------------------------------- příkazová karta
 function btn(o) { return o; }
 function buildCard() {
-  const sel = selEnts(), tabs = $('cardtabs'), card = $('card'); const cards = computeCard(sel); const key = JSON.stringify(cards.map(b => [b.id, b.dis ? 1 : 0, b.badge || ''])) + H.cardMenu + S.snap.era + Math.floor(S.snap.res.iron / 25) + Math.floor(S.snap.res.crystal / 25) + Math.floor(S.snap.res.fuel / 25) + (S.ui.cmdMode || '');
+  const sel = selEnts(), tabs = $('cardtabs'), card = $('card'); const cards = computeCard(sel); const key = JSON.stringify(cards.map(b => [b.id, b.dis ? 1 : 0, b.badge || ''])) + H.cardMenu + S.snap.era + RES.map(r => Math.floor(S.snap.res[r] / 5)).join('.') + (S.ui.cmdMode || '');
   H.cardBtns = cards; if (H.lastCard === key) return; H.lastCard = key; card.innerHTML = '';
   cards.forEach(b => { const d = el('button', 'cb' + (b.dis ? ' dis' : '') + (b.on ? ' on' : '')); if (b.icon) d.appendChild(iconFor(b.icon, 40)); else d.appendChild(el('span', 'glyph', b.glyph || '')); if (b.key) d.appendChild(el('kbd', '', b.key.toUpperCase())); if (b.badge) d.appendChild(el('em', '', b.badge)); d.onclick = () => { if (!b.dis) { b.run(); Audio.fx('click', 'x'); } else if (b.why) toast(b.why, 'err'); }; d.onmouseenter = () => showTip(d, b); d.onmouseleave = hideTip; card.appendChild(d); });
   tabs.innerHTML = ''; if (H.cardMenu !== 'main') { const back = el('button', 'tab on', '◀ ' + t('back')); back.onclick = () => { H.cardMenu = 'main'; refreshHUD(true); }; tabs.appendChild(back); }
@@ -368,7 +374,7 @@ export function renderModal() {
   } else if (H.modal === 'dipl') {
     let h = `<h2>${t('diplomacy')} & ${t('trade')}</h2><table class="dt"><tr><th></th><th>${t('team')}</th><th>${t('kills')}</th><th>${t('lost')}</th><th>${t('era')}</th><th></th></tr>`;
     S.info.players.forEach(p => { if (p.id === S.pid) return; const al = snap.ally[S.pid][p.id], alive = snap.alive[p.id], st = snap.stats[p.id]; const offered = snap.offers.find(o => o.from === p.id && o.to === S.pid), sent = snap.offers.find(o => o.from === S.pid && o.to === p.id); h += `<tr><td><i class="own" style="background:${teamColor(p.id)}"></i>${p.name} ${p.ai ? '🤖' : ''}</td><td>${al ? '🤝' : '⚔'}</td><td>${st[0]}</td><td>${st[1]}</td><td>${st[3]}</td><td>${!alive ? t('dead') : al ? `<button class="tb" data-a="give" data-p="${p.id}">${t('give')} 200 ${t('iron')}</button> <button class="tb" data-a="brk" data-p="${p.id}">${t('brk')}</button>` : offered ? `<button class="tb" data-a="accept" data-p="${p.id}">${t('accept')}</button>` : sent ? '…' : `<button class="tb" data-a="propose" data-p="${p.id}">${t('propose')}</button>`}</td></tr>`; });
-    h += `</table><h3>${t('exchange')}</h3><div class="ex">`; for (const [a, b] of [['iron', 'crystal'], ['iron', 'fuel'], ['crystal', 'iron'], ['crystal', 'fuel'], ['fuel', 'iron'], ['fuel', 'crystal']]) h += `<button class="tb" data-x="${a}:${b}">${t(a)} → ${t(b)}</button>`; h += '</div>';
+    h += `</table><h3>${t('exchange')}</h3><div class="ex">`; for (const [a, b] of [['iron', 'crystal'], ['iron', 'fuel'], ['crystal', 'iron'], ['crystal', 'fuel'], ['fuel', 'iron'], ['fuel', 'crystal'], ['iron', 'gold'], ['iron', 'ame'], ['gold', 'iron'], ['ame', 'iron']]) h += `<button class="tb" data-x="${a}:${b}">${t(a)} → ${t(b)}</button>`; h += '</div>';
     c.innerHTML = h;
     c.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const to = +b.dataset.p, a = b.dataset.a; if (a === 'give') sendCmd({ c: 'give', to, res: { iron: 200 } }); else sendCmd({ c: 'dipl', to, act: a === 'brk' ? 'break' : a }); setTimeout(renderModal, 300); });
     c.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { const [f, to] = b.dataset.x.split(':'); sendCmd({ c: 'trade', from: f, to, amt: 100 }); });

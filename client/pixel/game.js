@@ -39,11 +39,13 @@ const BUILD = {
   mek: { hq: MK.core, housing: MK.cluster, power: MK.reactorCore, depot: MK.processor, barracks: MK.foundry, factory: MK.foundry, lab: MK.cluster, spaceport: MK.matrix, turret: MK.turretBaseM, radar: MK.mast, orbital: MK.lance },
   xeno: { hq: XB.hiveMain, housing: XB.nest, power: XB.bloom, depot: XB.pit, barracks: XB.warren, factory: XB.brood, lab: XB.pit, spaceport: XB.spire, turret: XB.crawlerBase, radar: XB.sporeStalk, orbital: XB.sporeCannon },
 };
+// Krystalidi mají jen dodané obrázky; než se načtou, kreslí se místo nich mekanoidi
+const drawn = d => d.race === 'krys' ? { ...d, race: 'mek' } : d;
 const bcache = new Map();
 export function buildingArt(key, team) {
   const img = imageBuilding(key, team); if (img) return img;
   const id = key + '|' + team; let s = bcache.get(id); if (s) return s;
-  const d = DEFS[key];
+  const d = drawn(DEFS[key]);
   const a = withTeam(d.race, team, () => { const art = BUILD[d.race][d.role](); return punch(d.race === 'xeno' ? realistic(art, 5, .45) : realistic(art, d.role.length * 7, .7)); });
   const box = opaque(a), cv = toCanvas(a, box);
   const k = Math.min(.72, d.w * 32 * 1.34 / cv.width);
@@ -54,7 +56,7 @@ export function buildingArt(key, team) {
 }
 const tcache = new Map();
 export function turretArt(key, team, angle) {
-  const d = DEFS[key], q = ((Math.round(angle / 6.2832 * 16) % 16) + 16) % 16, id = `${d.race}|${team}|${q}`; let s = tcache.get(id); if (s) return s;
+  const d = drawn(DEFS[key]), q = ((Math.round(angle / 6.2832 * 16) % 16) + 16) % 16, id = `${d.race}|${team}|${q}`; let s = tcache.get(id); if (s) return s;
   const a = withTeam(d.race, team, () => {
     const ang = q / 16 * 6.2832;
     if (d.race === 'terran') return terran.turret(ang);
@@ -103,7 +105,7 @@ export const dirOf = a => ((Math.round(a / 6.2832 * DIRS) % DIRS) + DIRS) % DIRS
 export function unitArt(key, team, face, turretFace, frame) {
   const img = imageUnit(key, team, face, frame); if (img) return img;
   if (typeof frame === 'object') frame = frame.s === 'idle' ? 0 : frame.i;
-  const d = DEFS[key], troop = isTrooper(d);
+  const d = drawn(DEFS[key]), troop = isTrooper(d);
   const left = troop && Math.cos(face) < 0;
   const dir = troop ? (left ? 1 : 0) : dirOf(face), tdir = hasTurret(d) ? dirOf(turretFace) : dir, f = frame % 4;
   const id = `${key}|${team}|${dir}|${tdir}|${f}`; let s = ucache.get(id); if (s) return s;

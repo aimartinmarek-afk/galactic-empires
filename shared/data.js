@@ -1,6 +1,7 @@
 // Datově řízená definice ras, jednotek, budov, technologií a biomů.
 export const TILE = 32, TPS = 20, DT = 1 / TPS;
-export const RES = ['iron', 'crystal', 'fuel'];
+export const RES = ['iron', 'crystal', 'fuel', 'gold', 'ame'];
+export const RES_COLORS = ['#c9a27a', '#5ad2ff', '#b8ff4a', '#ffd23c', '#c46bff'];
 export const T = { GROUND: 0, ROUGH: 1, SHALLOW: 2, DEEP: 3, FOREST: 4, ROCK: 5 };
 export const TPASS = [1, 1, 1, 0, 1, 0];
 export const TSPEED = [1, .78, .55, 0, .62, 0];
@@ -40,21 +41,27 @@ export const RACES = {
   terran: { id: 'terran', n: ['Terrané', 'Terrans'], style: 'steel',
     d: ['Lidské impérium: univerzální armáda a silná obrana. Drahé, ale odolné.', 'Human empire: versatile army and strong defense. Costly but sturdy.'],
     adv: ['Univerzálnost, silné obranné věže', 'Versatile, strong defensive towers'], dis: ['Vysoká spotřeba surovin', 'High resource consumption'],
-    labels: ['Železo', 'Krystaly', 'Palivo'], labelsEn: ['Iron', 'Crystals', 'Fuel'],
+    labels: ['Železo', 'Krystaly', 'Palivo', 'Zlato', 'Ametyst'], labelsEn: ['Iron', 'Crystals', 'Fuel', 'Gold', 'Amethyst'],
     pal: { hull: '#7e8ea6', hull2: '#56657c', dark: '#2a3342', accent: '#ff9a3a', glow: '#5ad2ff', metal: '#a9b6c8' },
     mods: { cost: 1.12, time: 1, hp: 1, dmg: 1, spd: 1, regen: 0, power: 1, tur: 1.35, bhp: 1.25, boost: ['Stim', 'Stim'] } },
   mek: { id: 'mek', n: ['Mekanoidi', 'Mekanoids'], style: 'machine',
     d: ['Strojová civilizace: automatická výroba a opravy, ale extrémní spotřeba energie.', 'Machine civilization: automated production and repair, but extreme power use.'],
     adv: ['Rychlá výroba, samoopravy, bez populace jídla', 'Fast production, self-repair'], dis: ['Extrémní spotřeba energie', 'Extreme power demand'],
-    labels: ['Kov', 'Jádra', 'Palivo'], labelsEn: ['Metal', 'Cores', 'Fuel'],
+    labels: ['Kov', 'Jádra', 'Palivo', 'Zlato', 'Ametyst'], labelsEn: ['Metal', 'Cores', 'Fuel', 'Gold', 'Amethyst'],
     pal: { hull: '#5d7a74', hull2: '#3c5550', dark: '#16221f', accent: '#38ffb0', glow: '#38ffb0', metal: '#9ab8b0' },
     mods: { cost: 1, time: .78, hp: .92, dmg: 1.05, spd: 1, regen: .008, power: 2.2, tur: 1, bhp: 1, boost: ['Přetaktování', 'Overclock'] } },
   xeno: { id: 'xeno', n: ['Xenomorfové', 'Xenomorphs'], style: 'organic',
     d: ['Biologický roj: levní, rychlí a regenerující se tvorové. Budovy rostou jako živé organismy.', 'Biological swarm: cheap, fast, regenerating creatures. Buildings grow as living organisms.'],
     adv: ['Rychlé množení, regenerace, rostoucí budovy', 'Fast spawning, regeneration, growing buildings'], dis: ['Slabší základní jednotky', 'Weaker basic units'],
-    labels: ['Biomasa', 'Minerály', 'Plyn'], labelsEn: ['Biomass', 'Minerals', 'Gas'],
+    labels: ['Biomasa', 'Minerály', 'Plyn', 'Zlato', 'Ametyst'], labelsEn: ['Biomass', 'Minerals', 'Gas', 'Gold', 'Amethyst'],
     pal: { hull: '#8a5a7a', hull2: '#5c3a58', dark: '#26142a', accent: '#b8ff3a', glow: '#b8ff3a', metal: '#c9a0b8' },
     mods: { cost: .72, time: .55, hp: .85, dmg: .92, spd: 1.12, regen: .016, power: 0, tur: 1, bhp: .9, boost: ['Zuřivost', 'Frenzy'] } },
+  krys: { id: 'krys', n: ['Krystalidi', 'Crystallids'], style: 'crystal',
+    d: ['Živé krystaly: jednotky chrání energetický štít, budovy a obrana jsou velmi pevné. Drahé a pomalejší.', 'Living crystals: units are protected by energy shields, buildings and defences are very sturdy. Costly and slower.'],
+    adv: ['Štíty na jednotkách, pevné budovy a věže', 'Unit shields, sturdy buildings and towers'], dis: ['Drahé a pomalé', 'Costly and slow'],
+    labels: ['Ruda', 'Krystaly', 'Palivo', 'Zlato', 'Ametyst'], labelsEn: ['Ore', 'Crystals', 'Fuel', 'Gold', 'Amethyst'],
+    pal: { hull: '#8f6ac8', hull2: '#5f4494', dark: '#251a40', accent: '#d9b45a', glow: '#8ad8ff', metal: '#d8c8a0' },
+    mods: { cost: 1.12, time: 1.1, hp: .95, dmg: 1.06, spd: .95, regen: 0, power: .8, tur: 1.25, bhp: 1.2, shield: .28, boost: ['Rezonance', 'Resonance'] } },
 };
 export const RACE_LIST = Object.keys(RACES);
 
@@ -64,15 +71,15 @@ const UR = {
   worker: { era: 1, hp: 45, ar: 0, at: 'light', spd: 92, r: 11, sight: 8, c: { iron: 50 }, time: 8, pop: 1, w: { ty: 'melee', dmg: 4, cd: 1.2, rng: 24, sp: 0, fx: 'claw', g: 1 }, worker: 1, art: 'worker' },
   inf1: { era: 1, hp: 55, ar: 0, at: 'light', spd: 86, r: 10, sight: 9, c: { iron: 60 }, time: 8, pop: 1, w: { ty: 'bullet', dmg: 7, cd: .62, rng: 160, sp: 900, fx: 'tracer', g: 1, a: 1 }, art: 'human', boost: 1 },
   inf2: { era: 2, hp: 62, ar: 0, at: 'light', spd: 76, r: 10, sight: 9, c: { iron: 90, crystal: 30 }, time: 11, pop: 1, w: { ty: 'missile', dmg: 24, cd: 1.9, rng: 215, sp: 420, fx: 'rocket', splash: 28, g: 1, a: 1 }, art: 'human' },
-  sniper: { era: 2, hp: 46, ar: 0, at: 'light', spd: 78, r: 10, sight: 12, c: { iron: 80, crystal: 60 }, time: 12, pop: 1, w: { ty: 'bullet', dmg: 40, cd: 2.4, rng: 320, sp: 1600, fx: 'sniper', g: 1 }, art: 'human' },
-  heavy: { era: 2, hp: 170, ar: 3, at: 'heavy', spd: 62, r: 13, sight: 9, c: { iron: 150, crystal: 40 }, time: 15, pop: 2, w: { ty: 'cannon', dmg: 12, cd: .5, rng: 140, sp: 800, fx: 'tracer', g: 1, a: 1 }, art: 'human' },
+  sniper: { era: 2, hp: 46, ar: 0, at: 'light', spd: 78, r: 10, sight: 12, c: { iron: 80, crystal: 40, ame: 15 }, time: 12, pop: 1, w: { ty: 'bullet', dmg: 40, cd: 2.4, rng: 320, sp: 1600, fx: 'sniper', g: 1 }, art: 'human' },
+  heavy: { era: 2, hp: 170, ar: 3, at: 'heavy', spd: 62, r: 13, sight: 9, c: { iron: 130, crystal: 30, gold: 20 }, time: 15, pop: 2, w: { ty: 'cannon', dmg: 12, cd: .5, rng: 140, sp: 800, fx: 'tracer', g: 1, a: 1 }, art: 'human' },
   support: { era: 2, hp: 52, ar: 0, at: 'light', spd: 88, r: 10, sight: 9, c: { iron: 70, crystal: 40 }, time: 12, pop: 1, heal: 9, w: null, art: 'human' },
   scout: { era: 1, hp: 82, ar: 1, at: 'medium', spd: 150, r: 14, sight: 13, c: { iron: 80 }, time: 10, pop: 1, w: { ty: 'bullet', dmg: 5, cd: .5, rng: 150, sp: 900, fx: 'tracer', g: 1 }, art: 'wheels' },
   tank1: { era: 2, hp: 200, ar: 2, at: 'heavy', spd: 95, r: 17, sight: 9, c: { iron: 130, crystal: 20 }, time: 15, pop: 2, w: { ty: 'cannon', dmg: 21, cd: 1.2, rng: 195, sp: 650, fx: 'shell', g: 1 }, art: 'tracked' },
-  tank2: { era: 3, hp: 380, ar: 5, at: 'heavy', spd: 68, r: 21, sight: 10, c: { iron: 240, crystal: 70 }, time: 24, pop: 3, w: { ty: 'cannon', dmg: 44, cd: 1.8, rng: 240, sp: 620, fx: 'shell', splash: 18, g: 1 }, art: 'tracked' },
-  arty: { era: 3, hp: 125, ar: 1, at: 'medium', spd: 55, r: 18, sight: 9, c: { iron: 200, crystal: 100 }, time: 22, pop: 3, w: { ty: 'siege', dmg: 58, cd: 3.4, rng: 460, sp: 380, fx: 'arc', splash: 60, g: 1 }, art: 'tracked' },
-  walker: { era: 4, hp: 950, ar: 8, at: 'heavy', spd: 52, r: 30, sight: 11, c: { iron: 600, crystal: 350, fuel: 100 }, time: 45, pop: 6, w: { ty: 'energy', dmg: 32, cd: .9, rng: 270, sp: 800, fx: 'bolt', splash: 22, g: 1, a: 1, n: 2 }, art: 'walker' },
-  air1: { era: 3, hp: 140, ar: 1, at: 'medium', spd: 135, r: 16, sight: 11, c: { iron: 160, crystal: 80, fuel: 40 }, time: 18, pop: 2, fly: 1, w: { ty: 'missile', dmg: 9, cd: .5, rng: 175, sp: 560, fx: 'rocket', g: 1, a: 1 }, art: 'flyer' },
+  tank2: { era: 3, hp: 380, ar: 5, at: 'heavy', spd: 68, r: 21, sight: 10, c: { iron: 220, crystal: 60, gold: 50 }, time: 24, pop: 3, w: { ty: 'cannon', dmg: 44, cd: 1.8, rng: 240, sp: 620, fx: 'shell', splash: 18, g: 1 }, art: 'tracked' },
+  arty: { era: 3, hp: 125, ar: 1, at: 'medium', spd: 55, r: 18, sight: 9, c: { iron: 180, crystal: 80, ame: 40 }, time: 22, pop: 3, w: { ty: 'siege', dmg: 58, cd: 3.4, rng: 460, sp: 380, fx: 'arc', splash: 60, g: 1 }, art: 'tracked' },
+  walker: { era: 4, hp: 950, ar: 8, at: 'heavy', spd: 52, r: 30, sight: 11, c: { iron: 600, crystal: 300, fuel: 100, gold: 120, ame: 100 }, time: 45, pop: 6, w: { ty: 'energy', dmg: 32, cd: .9, rng: 270, sp: 800, fx: 'bolt', splash: 22, g: 1, a: 1, n: 2 }, art: 'walker' },
+  air1: { era: 3, hp: 140, ar: 1, at: 'medium', spd: 135, r: 16, sight: 11, c: { iron: 150, crystal: 60, fuel: 40, ame: 30 }, time: 18, pop: 2, fly: 1, w: { ty: 'missile', dmg: 9, cd: .5, rng: 175, sp: 560, fx: 'rocket', g: 1, a: 1 }, art: 'flyer' },
 };
 // přepisy podle ras
 const UO = {
@@ -110,6 +117,20 @@ const UO = {
     walker: { n: ['Behemot', 'Behemoth'], art: 'behemoth', hp: 1050, w: { ty: 'acid', dmg: 36, cd: 1, rng: 250, sp: 600, fx: 'acid', splash: 30, g: 1, a: 1, n: 2 } },
     air1: { n: ['Vznášedlo', 'Skimmer'], art: 'flyer', w: { ty: 'acid', dmg: 10, cd: .55, rng: 165, sp: 520, fx: 'acid', g: 1, a: 1 } },
   },
+  krys: {
+    worker: { n: ['Těžební střep', 'Mining Shard'], art: 'robot' },
+    inf1: { n: ['Krystalový bojovník', 'Crystal Warrior'], art: 'robot', w: { ty: 'energy', dmg: 8, cd: .66, rng: 165, sp: 750, fx: 'pbolt', g: 1, a: 1 } },
+    inf2: { n: ['Impulsní granátomet', 'Pulse Grenadier'], art: 'robot', w: { ty: 'siege', dmg: 22, cd: 2, rng: 220, sp: 400, fx: 'plasmaArc', splash: 34, g: 1 } },
+    sniper: { n: ['Rezonanční střelec', 'Resonance Marksman'], art: 'robot', w: { ty: 'energy', dmg: 40, cd: 2.4, rng: 330, sp: 0, fx: 'beam', g: 1, a: 1 } },
+    heavy: { n: ['Štítový strážce', 'Shield Warden'], art: 'robot', hp: 220, ar: 5, spd: 56, w: { ty: 'energy', dmg: 16, cd: .7, rng: 130, sp: 650, fx: 'plasma', g: 1 } },
+    support: { n: ['Ladič krystalů', 'Crystal Attuner'], art: 'robot', heal: 11, repairs: 1 },
+    scout: { n: ['Pohyblivý krystal', 'Roving Crystal'], art: 'hover', spd: 160, w: { ty: 'energy', dmg: 5, cd: .5, rng: 145, sp: 800, fx: 'pbolt', g: 1 } },
+    tank1: { n: ['Prismatický skimmer', 'Prism Skimmer'], art: 'hover', w: { ty: 'energy', dmg: 23, cd: 1.2, rng: 200, sp: 600, fx: 'plasma', g: 1 } },
+    tank2: { n: ['Rezonanční kolos', 'Resonance Colossus'], art: 'tracked', w: { ty: 'energy', dmg: 48, cd: 1.9, rng: 245, sp: 560, fx: 'plasma', splash: 22, g: 1 } },
+    arty: { n: ['Krystalový mortar', 'Crystal Mortar'], art: 'tracked', w: { ty: 'siege', dmg: 60, cd: 3.4, rng: 470, sp: 360, fx: 'plasmaArc', splash: 62, g: 1 } },
+    walker: { n: ['Geodový titán', 'Geode Titan'], art: 'walker', r: 32 },
+    air1: { n: ['Krystalové křídlo', 'Crystal Wing'], art: 'flyer', w: { ty: 'energy', dmg: 10, cd: .5, rng: 180, sp: 750, fx: 'pbolt', g: 1, a: 1 } },
+  },
 };
 
 // ---------------- Lodě ----------------
@@ -119,16 +140,17 @@ const SR = {
   bomber: { era: 3, hp: 120, sh: 25, ar: 0, spd: 170, r: 20, sight: 600, c: { iron: 110, crystal: 20, fuel: 60 }, time: 16, pop: 2, w: { ty: 'missile', dmg: 42, cd: 1.8, rng: 170, sp: 520, fx: 'torpedo', s: 1, b: 1 }, size: 32 },
   corvette: { era: 3, hp: 240, sh: 70, ar: 2, spd: 190, r: 26, sight: 650, c: { iron: 160, crystal: 40, fuel: 60 }, time: 20, pop: 2, w: { ty: 'energy', dmg: 12, cd: .5, rng: 310, sp: 1000, fx: 'laser', s: 1, a: 1, b: 1 }, size: 44 },
   frigate: { era: 4, hp: 560, sh: 170, ar: 4, spd: 140, r: 40, sight: 700, c: { iron: 300, crystal: 120, fuel: 100 }, time: 32, pop: 4, w: { ty: 'energy', dmg: 24, cd: .8, rng: 400, sp: 800, fx: 'plasmaS', s: 1, b: 1, n: 2 }, size: 64 },
-  cruiser: { era: 4, hp: 1200, sh: 360, ar: 8, spd: 110, r: 58, sight: 750, c: { iron: 600, crystal: 280, fuel: 180 }, time: 48, pop: 6, w: { ty: 'energy', dmg: 40, cd: 1, rng: 500, sp: 900, fx: 'plasmaS', s: 1, b: 1, n: 3 }, size: 92 },
-  battleship: { era: 5, hp: 2600, sh: 760, ar: 12, spd: 85, r: 82, sight: 800, c: { iron: 1200, crystal: 600, fuel: 400 }, time: 75, pop: 10, w: { ty: 'siege', dmg: 76, cd: 1.2, rng: 640, sp: 800, fx: 'plasmaS', splash: 40, s: 1, b: 1, n: 4 }, size: 128 },
+  cruiser: { era: 4, hp: 1200, sh: 360, ar: 8, spd: 110, r: 58, sight: 750, c: { iron: 600, crystal: 250, fuel: 180, gold: 150 }, time: 48, pop: 6, w: { ty: 'energy', dmg: 40, cd: 1, rng: 500, sp: 900, fx: 'plasmaS', s: 1, b: 1, n: 3 }, size: 92 },
+  battleship: { era: 5, hp: 2600, sh: 760, ar: 12, spd: 85, r: 82, sight: 800, c: { iron: 1200, crystal: 500, fuel: 400, gold: 300, ame: 200 }, time: 75, pop: 10, w: { ty: 'siege', dmg: 76, cd: 1.2, rng: 640, sp: 800, fx: 'plasmaS', splash: 40, s: 1, b: 1, n: 4 }, size: 128 },
   transport: { era: 3, hp: 420, sh: 110, ar: 3, spd: 150, r: 34, sight: 600, c: { iron: 220, crystal: 40, fuel: 80 }, time: 22, pop: 2, w: null, cap: 12, canLand: 1, size: 72 },
   colony: { era: 3, hp: 520, sh: 110, ar: 3, spd: 95, r: 40, sight: 600, c: { iron: 600, crystal: 200, fuel: 200 }, time: 45, pop: 3, w: null, colony: 1, canLand: 1, size: 84 },
-  flagship: { era: 5, hp: 5600, sh: 1900, ar: 18, spd: 60, r: 120, sight: 900, c: { iron: 2600, crystal: 1400, fuel: 900 }, time: 140, pop: 16, w: { ty: 'siege', dmg: 120, cd: 1.5, rng: 820, sp: 850, fx: 'plasmaS', splash: 70, s: 1, b: 1, n: 6 }, size: 190 },
+  flagship: { era: 5, hp: 5600, sh: 1900, ar: 18, spd: 60, r: 120, sight: 900, c: { iron: 2600, crystal: 1200, fuel: 900, gold: 600, ame: 450 }, time: 140, pop: 16, w: { ty: 'siege', dmg: 120, cd: 1.5, rng: 820, sp: 850, fx: 'plasmaS', splash: 70, s: 1, b: 1, n: 6 }, size: 190 },
 };
 const SO = {
   terran: { probe: ['Průzkumná sonda', 'Recon Probe'], fighter: ['Stíhačka Viper', 'Viper Fighter'], bomber: ['Bombardér Anvil', 'Anvil Bomber'], corvette: ['Korveta Sentry', 'Sentry Corvette'], frigate: ['Fregata Aegis', 'Aegis Frigate'], cruiser: ['Křižník Titan', 'Titan Cruiser'], battleship: ['Bitevní loď Dominion', 'Dominion Battleship'], transport: ['Výsadková loď', 'Dropship'], colony: ['Kolonizační loď', 'Colony Ship'], flagship: ['Vlajková loď Empire', 'Empire Flagship'] },
   mek: { probe: ['Sonda Echo', 'Echo Probe'], fighter: ['Dronová stíhačka', 'Drone Fighter'], bomber: ['Bombardovací dron', 'Bomber Drone'], corvette: ['Automatická korveta', 'Auto-Corvette'], frigate: ['Automatická fregata', 'Auto-Frigate'], cruiser: ['Strojový křižník', 'Machine Cruiser'], battleship: ['Automatizovaná bitevní loď', 'Automated Battleship'], transport: ['Dronový nosič', 'Drone Carrier'], colony: ['Kolonizační matice', 'Colony Matrix'], flagship: ['Nexus Dreadnought', 'Nexus Dreadnought'] },
   xeno: { probe: ['Spórová sonda', 'Spore Probe'], fighter: ['Živá stíhačka', 'Bio-Fighter'], bomber: ['Kyselinový bombardér', 'Acid Bomber'], corvette: ['Žihadlová korveta', 'Stinger Corvette'], frigate: ['Živá fregata', 'Living Frigate'], cruiser: ['Leviatan', 'Leviathan'], battleship: ['Bio-bitevní loď', 'Bio-Battleship'], transport: ['Nosná kukla', 'Carrier Pod'], colony: ['Semeno kolonie', 'Colony Seed'], flagship: ['Biologická mateřská loď', 'Biological Mothership'] },
+  krys: { probe: ['Prizmatická sonda', 'Prism Probe'], fighter: ['Střepová stíhačka', 'Shard Fighter'], bomber: ['Geodový bombardér', 'Geode Bomber'], corvette: ['Facetová korveta', 'Facet Corvette'], frigate: ['Hranolová fregata', 'Prism Frigate'], cruiser: ['Křišťálový křižník', 'Crystal Cruiser'], battleship: ['Monolit', 'Monolith'], transport: ['Nosná geoda', 'Carrier Geode'], colony: ['Zárodečný krystal', 'Seed Crystal'], flagship: ['Matečný krystal', 'Mother Crystal'] },
 };
 const SW = { // závodní přepisy zbraní lodí
   mek: { fx: 'plasmaS' }, xeno: { fx: 'acidS' },
@@ -152,6 +174,7 @@ const BO = {
   terran: { hq: ['Velitelské centrum', 'Command Center'], housing: ['Obytný modul', 'Habitat Module'], power: ['Fúzní reaktor', 'Fusion Reactor'], depot: ['Sklad', 'Supply Depot'], barracks: ['Kasárna', 'Barracks'], factory: ['Továrna', 'Vehicle Factory'], lab: ['Laboratoř', 'Research Lab'], spaceport: ['Kosmodrom', 'Spaceport'], turret: ['Věž s kulometem', 'Gun Turret'], radar: ['Radar', 'Radar Array'], orbital: ['Orbitální dělo', 'Orbital Cannon'] },
   mek: { hq: ['Jádro Nexus', 'Core Nexus'], housing: ['Uzlový cluster', 'Node Cluster'], power: ['Energetické jádro', 'Energy Core'], depot: ['Zpracovatel rudy', 'Ore Processor'], barracks: ['Montážní hala', 'Assembly Bay'], factory: ['Kovárna strojů', 'Machine Forge'], lab: ['Logická laboratoř', 'Logic Lab'], spaceport: ['Spouštěcí matice', 'Launch Matrix'], turret: ['Plazmová věž', 'Plasma Tower'], radar: ['Senzorový stožár', 'Sensor Mast'], orbital: ['Iontová kopí', 'Ion Lance'] },
   xeno: { hq: ['Úl', 'Hive'], housing: ['Líheň', 'Spawning Nest'], power: ['Bio-květ', 'Energy Bloom'], depot: ['Biomasová jáma', 'Biomass Pit'], barracks: ['Doupě', 'Warren'], factory: ['Plodová komora', 'Brood Chamber'], lab: ['Evoluční jáma', 'Evolution Pit'], spaceport: ['Vesmírná věž', 'Space Spire'], turret: ['Trnový plazič', 'Spine Crawler'], radar: ['Senzorová spóra', 'Sensor Spore'], orbital: ['Spórové dělo', 'Spore Cannon'] },
+  krys: { hq: ['Velitelský krystal', 'Command Crystal'], housing: ['Krystalové hnízdo', 'Crystal Nest'], power: ['Rezonanční jádro', 'Resonance Core'], depot: ['Krystalový sklad', 'Crystal Vault'], barracks: ['Bojový klastr', 'War Cluster'], factory: ['Růstová komora', 'Growth Chamber'], lab: ['Výzkumný krystal', 'Research Crystal'], spaceport: ['Vzletová brána', 'Launch Gate'], turret: ['Obranný krystal', 'Defence Crystal'], radar: ['Senzorový obelisk', 'Sensor Obelisk'], orbital: ['Orbitální rezonátor', 'Orbital Resonator'] },
 };
 
 // ---------------- Výzkum ----------------
@@ -179,7 +202,7 @@ for (const race of RACE_LIST) {
   for (const role in UR) {
     const b = UR[role], o = UO[race][role] || {};
     const w0 = o.w || b.w;
-    const d = { k: 'u', race, role, n: o.n, era: b.era, hp: Math.round((o.hp || b.hp) * M.hp), sh: 0, ar: o.ar ?? b.ar, at: b.at, spd: (o.spd || b.spd) * M.spd, r: o.r || b.r, sight: o.sight || b.sight,
+    const d = { k: 'u', race, role, n: o.n, era: b.era, hp: Math.round((o.hp || b.hp) * M.hp), sh: M.shield ? Math.round((o.hp || b.hp) * M.hp * M.shield) : 0, ar: o.ar ?? b.ar, at: b.at, spd: (o.spd || b.spd) * M.spd, r: o.r || b.r, sight: o.sight || b.sight,
       c: scaleCost(o.c || b.c, M.cost), time: b.time * M.time, pop: b.pop, art: o.art || b.art, worker: b.worker, fly: o.fly ?? b.fly, heal: o.heal ?? b.heal, repairs: o.repairs, boost: b.boost, regen: M.regen };
     if (w0) { d.w = { n: 1, splash: 0, ...w0 }; d.w.dmg = Math.round(d.w.dmg * M.dmg * 10) / 10; if (d.w.cd) d.w.cd = d.w.cd; }
     reg(`${race}_${role}`, d);
@@ -190,7 +213,7 @@ for (const race of RACE_LIST) {
     if (w0 && race === 'mek' && (w0.fx === 'laser')) w0.fx = 'laserG';
     if (w0 && race === 'xeno') { if (w0.fx === 'laser') w0.fx = 'spineS'; else if (w0.fx === 'plasmaS') w0.fx = 'acidS'; else if (w0.fx === 'torpedo') w0.fx = 'sporeT'; }
     if (w0) w0.dmg = Math.round(w0.dmg * M.dmg * 10) / 10;
-    reg(`${race}_s_${role}`, { k: 's', race, role, n: SO[race][role], era: b.era, hp: Math.round(b.hp * M.hp), sh: Math.round(b.sh * (race === 'xeno' ? .6 : 1)), ar: b.ar, at: 'ship', spd: b.spd * M.spd, r: b.r, sight: b.sight,
+    reg(`${race}_s_${role}`, { k: 's', race, role, n: SO[race][role], era: b.era, hp: Math.round(b.hp * M.hp), sh: Math.round(b.sh * (race === 'xeno' ? .6 : race === 'krys' ? 1.35 : 1)), ar: b.ar, at: 'ship', spd: b.spd * M.spd, r: b.r, sight: b.sight,
       c: scaleCost(b.c, M.cost), time: b.time * M.time, pop: b.pop, art: 'ship_' + role, w: w0, cap: b.cap, canLand: b.canLand, colony: b.colony, size: b.size, regen: M.regen * .6, fly: 1 });
   }
   for (const role in BR) {
@@ -206,11 +229,11 @@ for (const race of RACE_LIST) {
 export function nm(def, lang) { return def.n[lang === 'en' ? 1 : 0]; }
 export function raceOf(key) { return DEFS[key].race; }
 export const START_PRESETS = {
-  normal: { era: 1, res: { iron: 700, crystal: 150, fuel: 50 }, workers: 5 },
-  rich: { era: 3, res: { iron: 3000, crystal: 1500, fuel: 800 }, workers: 8 },
-  sandbox: { era: 5, res: { iron: 20000, crystal: 12000, fuel: 8000 }, workers: 10 },
+  normal: { era: 1, res: { iron: 700, crystal: 150, fuel: 50, gold: 0, ame: 0 }, workers: 5 },
+  rich: { era: 3, res: { iron: 3000, crystal: 1500, fuel: 800, gold: 600, ame: 400 }, workers: 8 },
+  sandbox: { era: 5, res: { iron: 20000, crystal: 12000, fuel: 8000, gold: 8000, ame: 6000 }, workers: 10 },
 };
 
 // Neutrální zdroje
-for (const [k, n] of [['iron', ['Železná ruda', 'Iron ore']], ['crystal', ['Krystaly', 'Crystals']], ['fuel', ['Palivový gejzír', 'Fuel vent']]]) reg('node_' + k, { k: 'n', n, res: k, hp: 1, r: 14, race: '' });
+for (const [k, n] of [['iron', ['Železná ruda', 'Iron ore']], ['crystal', ['Krystaly', 'Crystals']], ['fuel', ['Palivový gejzír', 'Fuel vent']], ['gold', ['Zlatá žíla', 'Gold vein']], ['ame', ['Ametystové krystaly', 'Amethyst crystals']]]) reg('node_' + k, { k: 'n', n, res: k, hp: 1, r: 14, race: '' });
 export const STAT_KEYS = ['weap', 'arm', 'log', 'eco', 'racial'];

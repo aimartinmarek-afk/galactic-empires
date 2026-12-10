@@ -1,11 +1,12 @@
 // Chování entit: pohyb, boj, těžba, stavba, výroba, lodě, přistání.
 import { TILE, DT, TSPEED, TPASS, DEFS, TYPE_IDX, TECHS, RES } from './data.js';
+import { veteranHeal } from './events.js';
 
 const TAU = Math.PI * 2;
 function angDiff(a, b) { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; }
 function turn(a, b, max) { const d = angDiff(a, b); return Math.abs(d) <= max ? b : a + Math.sign(d) * max; }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const CARRY = { iron: 10, crystal: 8, fuel: 8 };
+const CARRY = { iron: 10, crystal: 8, fuel: 8, gold: 8, ame: 8 };
 
 export function updateEntity(g, e) {
   const d = g.def(e);
@@ -13,8 +14,9 @@ export function updateEntity(g, e) {
   if (e.k === 'b') return updateBuilding(g, e, d);
   // společné: regenerace
   if (e.hp < e.mhp && d.regen && g.tick - e.hurt > 80) e.hp = Math.min(e.mhp, e.hp + e.mhp * d.regen * DT);
-  if (d.sh && e.sh < d.sh && g.tick - e.hurt > 80) e.sh = Math.min(d.sh, e.sh + d.sh * .06 * DT);
+  if (d.sh && e.sh < d.sh && g.tick - e.hurt > 80) e.sh = Math.min(d.sh, e.sh + d.sh * (d.race === 'krys' && g.players[e.owner]?.up.racial ? .18 : .06) * DT);
   if (e.cd > 0) e.cd -= DT;
+  veteranHeal(g, e);
   if (e.boostT > 0) e.boostT -= DT; if (e.boostCd > 0) e.boostCd -= DT;
   if (e.k === 's') return updateShip(g, e, d);
   updateGround(g, e, d);
@@ -72,7 +74,7 @@ function fire(g, a, d, t) {
   const dd = Math.hypot(tx - a.x, ty - a.y), delay = w.sp > 0 ? Math.ceil(dd / w.sp * 20) : 0;
   const bomb = a.layer !== t.layer;
   for (let i = 0; i < (w.n || 1); i++) {
-    g.schedule(delay + (i ? 1 : 0), { tid: t.id, dmg: w.dmg * dm, ty: w.ty, splash: w.splash, owner: a.owner, layer: t.layer, x: tx, y: ty, fx: w.fx, mult: bomb ? .6 : 1 });
+    g.schedule(delay + (i ? 1 : 0), { sid: a.id, tid: t.id, dmg: w.dmg * dm, ty: w.ty, splash: w.splash, owner: a.owner, layer: t.layer, x: tx, y: ty, fx: w.fx, mult: bomb ? .6 : 1 });
   }
   const ev = { e: 'shot', l: a.layer, a: [Math.round(a.x), Math.round(a.y)], b: [Math.round(tx), Math.round(ty)], fx: w.fx, s: a.id, n: w.n || 1, ti: a.ti, sp: w.sp };
   if (bomb) { ev.l = t.layer; ev.a = [Math.round(tx + (g.rng() - .5) * 400), Math.round(ty - 900)]; ev.orb = 1; }

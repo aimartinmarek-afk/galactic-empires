@@ -39,7 +39,7 @@ function freeColor(r) { const used = new Set(r.slots.map(s => s.color)); for (le
 
 function startGame(r) {
   if (r.game || r.slots.length < 2) return;
-  const setup = { seed: r.settings.seed, start: r.settings.start, speed: r.settings.speed, neutral: r.settings.neutral, players: r.slots.map(s => ({ name: s.name, race: s.race, color: s.color, team: s.team, ai: s.ai, biome: s.biome })) };
+  const setup = { fun: 1, seed: r.settings.seed, start: r.settings.start, speed: r.settings.speed, neutral: r.settings.neutral, players: r.slots.map(s => ({ name: s.name, race: s.race, color: s.color, team: s.team, ai: s.ai, biome: s.biome })) };
   r.game = new Game(setup); r.setup = setup;
   r.slots.forEach((s, i) => { if (s.ws) send(s.ws, { t: 'start', pid: i, info: r.game.staticInfo(), setup }); });
   const tickMs = 1000 / 20;
@@ -118,7 +118,7 @@ wss.on('connection', (ws) => {
       }
       case 'addai': {
         const r = c.room; if (!r || r.game || c.slot !== r.host || r.slots.length >= r.max) return;
-        const n = r.slots.length; const s = { name: 'AI ' + (n + 1), ws: null, token: null, race: RACE_LIST[(n * 2 + 1) % RACE_LIST.length], color: freeColor(r), team: n, biome: BIOME_LIST[n % BIOME_LIST.length], ai: m.diff || 'normal', ready: true };
+        const n = r.slots.length; const s = { name: 'AI ' + (n + 1), ws: null, token: null, race: RACE_LIST[n % RACE_LIST.length], color: freeColor(r), team: n, biome: BIOME_LIST[n % BIOME_LIST.length], ai: m.diff || 'normal', ready: true };
         r.slots.push(s); pushLobby(r); pushRooms(); break;
       }
       case 'kick': { const r = c.room; if (!r || r.game || c.slot !== r.host || m.i === c.slot) return; const s = r.slots[m.i]; if (!s) return; if (s.ws) { const cc = clients.get(s.ws); cc.room = null; cc.slot = -1; send(s.ws, { t: 'closed' }); } r.slots.splice(m.i, 1); if (m.i < r.host) r.host--; r.slots.forEach((q, k) => { if (q.ws) clients.get(q.ws).slot = k; }); pushLobby(r); pushRooms(); break; }

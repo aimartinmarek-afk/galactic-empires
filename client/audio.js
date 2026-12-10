@@ -17,7 +17,7 @@ function throttle(k, ms) { const n = performance.now(); if (A.last[k] && n - A.l
 A.fx = function (name, race, size = 1) {
   if (!ctx || !throttle(name + race, 45)) return;
   switch (name) {
-    case 'tracer': case 'pbolt': case 'spine': case 'claw': if (race === 'terran') { tone('square', 900, 240, .07, .08); noise(.05, .06, 3000, 1, 0, 'highpass'); } else if (race === 'mek') tone('sawtooth', 1400, 500, .09, .06); else { noise(.08, .1, 1200, 3, 0, 'bandpass'); tone('triangle', 300, 120, .08, .06); } break;
+    case 'tracer': case 'pbolt': case 'spine': case 'claw': if (race === 'krys') { tone('sine', 1500, 700, .1, .07); } else if (race === 'terran') { tone('square', 900, 240, .07, .08); noise(.05, .06, 3000, 1, 0, 'highpass'); } else if (race === 'mek') tone('sawtooth', 1400, 500, .09, .06); else { noise(.08, .1, 1200, 3, 0, 'bandpass'); tone('triangle', 300, 120, .08, .06); } break;
     case 'rocket': case 'torpedo': noise(.25, .12, 700, 1); tone('sawtooth', 200, 90, .25, .06); break;
     case 'shell': case 'arc': case 'siege': tone('sine', 140, 40, .3, .35); noise(.18, .18, 500); break;
     case 'laser': case 'laserG': case 'beam': tone('sawtooth', 1800, 300, .12, .05); break;
@@ -41,6 +41,7 @@ function voice(race) {
   if (!throttle('ack', 160)) return;
   if (race === 'terran') { tone('square', 520 + Math.random() * 100, 480, .06, .07); tone('square', 640, 600, .07, .07, .07); }
   else if (race === 'mek') { const f = 300 + Math.random() * 200; tone('sawtooth', f, f * 1.5, .07, .06); tone('sawtooth', f * 1.5, f * .7, .09, .06, .08); }
+  else if (race === 'krys') { const f = 900 + Math.random() * 300; tone('sine', f, f, .09, .06); tone('sine', f * 1.5, f * 1.5, .14, .05, .06); }
   else { noise(.14, .12, 500 + Math.random() * 300, 5, 0, 'bandpass'); tone('triangle', 180, 90, .14, .08); }
 }
 // generativní hudba – pomalé pady, při boji rytmus

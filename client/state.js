@@ -82,7 +82,7 @@ export function startLocal(setup, replay) {
 }
 export function stopAll() { if (loop) clearInterval(loop); loop = null; S.game = null; if (S.mode === 'net' && S.ws) { try { S.ws.close(); } catch { } } S.mode = null; }
 export function saveGame() { if (S.mode !== 'local') return false; localStorage.setItem('ge_save', JSON.stringify({ setup: S.setup, tick: S.game.tick, log: S.log })); return true; }
-export function loadSave() { const r = localStorage.getItem('ge_save'); return r ? JSON.parse(r) : null; }
+export function loadSave() { const r = localStorage.getItem('ge_save'); const sv = r ? JSON.parse(r) : null; return sv && sv.setup.v === 2 ? sv : null; } // starší uložení by se s novými pravidly přehrálo jinak
 // ---------- pomocné dotazy ----------
 export function selEnts() { return S.sel.map(id => S.ents.get(id)).filter(Boolean); }
 export function ownCountOn(layer) { let u = 0, b = 0, s = 0; for (const e of S.ents.values()) if (e.owner === S.pid && e.layer === layer) { const k = e.def.k; if (k === 'u') u++; else if (k === 'b') b++; else s++; } return { u, b, s }; }

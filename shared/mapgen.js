@@ -32,7 +32,7 @@ export function genPlanet(id, biomeKey, seed, size, home) {
       nodes.push({ type, x: Math.round(cx + Math.cos(a) * d), y: Math.round(cy + Math.sin(a) * d), amount: Math.round(amt * (.75 + rnd() * .5)) });
     }
   }
-  const mult = { iron: B.ore, crystal: B.cry, fuel: B.fuel };
+  const mult = { iron: B.ore, crystal: B.cry, fuel: B.fuel, gold: 1, ame: 1 };
   const place = (cx, cy, dMin, dMax, type, count, amt, spread) => {
     const a = rnd() * 6.283, d = dMin + rnd() * (dMax - dMin);
     cluster(type, Math.max(5, Math.min(w - 6, Math.round(cx + Math.cos(a) * d))), Math.max(5, Math.min(h - 6, Math.round(cy + Math.sin(a) * d))), count, amt * mult[type], spread);
@@ -42,10 +42,12 @@ export function genPlanet(id, biomeKey, seed, size, home) {
     place(spawn.x, spawn.y, 13, 16, 'crystal', 6, 700, 3);
     place(spawn.x, spawn.y, 15, 18, 'fuel', 3, 900, 2);
     place(spawn.x, spawn.y, 20, 26, 'iron', 7, 1100, 3);
+    place(spawn.x, spawn.y, 14, 19, 'gold', 4, 700, 2);
+    place(spawn.x, spawn.y, 16, 21, 'ame', 4, 650, 2);
   }
-  const extra = home ? 7 : 8;
+  const extra = home ? 9 : 10;
   for (let i = 0; i < extra; i++) {
-    const t = ['iron', 'crystal', 'fuel', 'iron', 'crystal'][i % 5];
+    const t = ['gold', 'ame', 'iron', 'crystal', 'fuel', 'iron', 'crystal'][i % 7];
     const cx = 8 + Math.floor(rnd() * (w - 16)), cy = 8 + Math.floor(rnd() * (h - 16));
     if (spawn && Math.hypot(cx - spawn.x, cy - spawn.y) < 18) continue;
     cluster(t, cx, cy, 4 + Math.floor(rnd() * 4), (home ? 1000 : 1500) * mult[t], 3);

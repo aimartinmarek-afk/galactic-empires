@@ -11,7 +11,7 @@ export const onSpritesReady = fn => state.ready ? fn() : waiting.push(fn);
 async function load() {
   manifest = await (await fetch('img/manifest.json')).json();
   const one = name => new Promise(done => { const im = new Image(); im.onload = () => { images.set(name, im); done(); }; im.onerror = done; im.src = `img/${name}.png`; });
-  for (const extra of ['anim', 'frames']) Object.assign(manifest, await (await fetch(`img/${extra}.json`)).json());
+  for (const extra of ['anim', 'frames', 'walk', 'crystals']) Object.assign(manifest, await (await fetch(`img/${extra}.json`)).json());
   await Promise.all([...Object.keys(manifest), 'ground'].map(one));
   const g = images.get('ground');
   if (g) { const cv = canvas(g.width, g.height), c = cv.getContext('2d'); c.drawImage(g, 0, 0); setGround(c.getImageData(0, 0, g.width, g.height)); }
@@ -66,8 +66,8 @@ const SIZE = { worker: 35, inf1: 35, inf2: 38, sniper: 42, heavy: 41, support: 3
 const LEFT = new Set(['mek_worker', 'mek_air1', 'xeno_worker', 'xeno_inf1', 'xeno_inf2', 'xeno_heavy', 'xeno_sniper', 'xeno_scout', 'xeno_tank1', 'xeno_tank2', 'xeno_arty', 'xeno_walker', 'xeno_air1']);
 export function imageUnit(key, team, face, anim) {
   const d = DEFS[key];
-  // ve hře (ne v ikonách) mají někteří opravdové fáze kroku a střelby
-  if (anim && anim.s) { const a = animUnit(d, team, face, anim); if (a) return a; }
+  // ve hře (ne v ikonách) mají pěchota a drobní tvorové opravdové fáze chůze a lehká pěchota i střelby
+  if (anim && anim.s) { const a = walkUnit(key, d, team, face, anim); if (a) return a; }
   const im = images.get(key); if (!state.ready || !im) return null;
   const tint = d.race === 'terran' ? team : '', flip = Math.cos(face) * (LEFT.has(key) ? -1 : 1) < -0.05;
   const base = memo(`u|${key}|${tint}`, () => {
@@ -105,15 +105,20 @@ function frame(name, team, flip) {
   const base = team ? memo(`f|${name}|${team}`, () => { const cv = canvas(im.width, im.height); cv.getContext('2d').drawImage(im, 0, 0); return teamTint(cv, team); }) : im;
   return flip ? memo(`fm|${name}|${team}`, () => mirror(base)) : base;
 }
-function animUnit(d, team, face, anim) {
-  // mechy by se zvětšením snímků rozmazaly, drží si velký sprite
-  if (!state.ready || d.role !== 'inf1' || !images.get(`an_${d.race}_${d.role}_walk0`)) return null;
-  const count = anim.s === 'fire' ? 4 : 8;
-  const name = `an_${d.race}_${d.role}_${anim.s === 'fire' ? 'fire' : 'walk'}${anim.s === 'idle' ? 0 : anim.i % count}`;
-  if (!images.get(name)) return null;
-  const m = manifest[name], k = height(d) / manifest[`an_${d.race}_${d.role}_walk0`].h, flip = Math.cos(face) < -0.05;
-  const w = m.w * k, h = m.h * k, ax = m.ax * k;
-  return { cv: frame(name, d.race === 'terran' ? team : '', flip), k, w, h, ox: -(flip ? w - ax : ax), oy: -h + d.r * .38, image: true, animated: true };
+// výška (nebo u nízkých tvorů šířka) ve světových pixelech
+const WALK_H = { worker: 34, inf1: 36, sniper: 36, heavy: 41, inf2: 39 };
+function walkUnit(key, d, team, face, anim) {
+  if (!state.ready) return null;
+  const tint = d.race === 'terran' ? team : '', flip = Math.cos(face) < -0.05;
+  const first = images.get(`walk_${key}_0`) && manifest[`walk_${key}_0`];
+  const shot = `an_${key}_fire${anim.i % 4}`, base = `an_${key}_fire0`;
+  // střelba lehké pěchoty (staré xeno snímky vypadají jako jiný tvor, ti se jen trhnou)
+  const firing = anim.s === 'fire' && d.role === 'inf1' && d.race !== 'xeno' && images.get(shot) && images.get(base);
+  if (!firing && !first) return null;
+  let name = shot, k = firing ? WALK_H.inf1 * (d.race === 'krys' ? 1.05 : .94) / manifest[base].h : 0;
+  if (!firing) { name = `walk_${key}_${anim.s === 'walk' ? anim.i % 7 : 0}`; k = key === 'xeno_worker' ? 32 / first.w : d.role === 'scout' ? 44 / first.w : WALK_H[d.role] / first.h; }
+  const m = manifest[name], w = m.w * k, h = m.h * k, ax = m.ax * k;
+  return { cv: frame(name, tint, flip), k, w, h, ox: -(flip ? w - ax : ax), oy: -h + d.r * .38, image: true, animated: firing || anim.s === 'walk' };
 }
 
 // ---------------------------------------------------------------- animace: stavba, trosky, padlí

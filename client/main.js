@@ -52,14 +52,14 @@ function singleMenu() {
     $('cBiome').onchange = e => cfg.biome = e.target.value; $('cStart').onchange = e => cfg.start = e.target.value; $('cSpeed').onchange = e => cfg.speed = +e.target.value;
     document.querySelectorAll('[data-ar]').forEach(s => s.onchange = () => cfg.ais[+s.dataset.ar].race = s.value); document.querySelectorAll('[data-ab]').forEach(s => s.onchange = () => cfg.ais[+s.dataset.ab].biome = s.value); document.querySelectorAll('[data-ad]').forEach(s => s.onchange = () => cfg.ais[+s.dataset.ad].diff = s.value);
     document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { if (cfg.ais.length > 1) { cfg.ais.splice(+b.dataset.rm, 1); draw(); } });
-    $('addAi').onclick = () => { cfg.ais.push({ race: RACE_LIST[(cfg.ais.length + 1) % 3], diff: 'normal', biome: BIOME_LIST[(cfg.ais.length * 3 + 1) % 10] }); draw(); };
+    $('addAi').onclick = () => { cfg.ais.push({ race: RACE_LIST[(cfg.ais.length + 1) % RACE_LIST.length], diff: 'normal', biome: BIOME_LIST[(cfg.ais.length * 3 + 1) % 10] }); draw(); };
     $('cBack').onclick = mainMenu; $('cGo').onclick = () => { Audio.init(); startSingle(); };
   };
   draw();
 }
 function startSingle() {
   const players = [{ name: net.name, race: cfg.race, color: 0, team: 0, biome: cfg.biome }, ...cfg.ais.map((a, i) => ({ name: 'AI ' + (i + 1) + ' (' + RACES[a.race].n[L.lang === 'en' ? 1 : 0] + ')', race: a.race, color: i + 1, team: i + 1, ai: a.diff, biome: a.biome }))];
-  startLocal({ seed: (Math.random() * 1e6) | 0, players, start: cfg.start, speed: 1 }); S.speed = cfg.speed; beginGame();
+  startLocal({ v: 2, fun: 1, seed: (Math.random() * 1e6) | 0, players, start: cfg.start, speed: 1 }); S.speed = cfg.speed; beginGame();
 }
 function startFromSave() { const sv = loadSave(); if (!sv) return toast(t('nosave')); show(`<h2>${t('load')}</h2><p class="sub">… ${Math.round(sv.tick / 20)}s</p>`); setTimeout(() => { startLocal(sv.setup, { tick: sv.tick, log: sv.log }); beginGame(); toast(t('loaded'), 'ok'); }, 60); }
 function beginGame() { resetIcons(); hideMenu(); buildHUD(); document.body.classList.add('ingame'); inGame = true; paused = false; S.paused = false; S.overShown = false; closeModals(); const mc = $('mclose'); if (mc) mc.style.display = ''; refreshHUD(true); toast(t('hint')); }

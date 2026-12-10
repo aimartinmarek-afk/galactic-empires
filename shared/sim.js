@@ -3,6 +3,7 @@ import { TILE, TPS, DT, RES, T, TPASS, TSPEED, TBUILD, TCOVER, DMG, DEFS, TYPE_L
 import { genPlanet, genGalaxy, mulberry } from './mapgen.js';
 import { updateEntity } from './unitai.js';
 import { AI } from './ai.js';
+import { reward, stepEvents } from './events.js';
 
 const CELL = 96, SCELL = 64;
 export const orbitReach = p => p.r + 300;
@@ -12,6 +13,7 @@ export class Game {
     this.setup = setup; this.tick = 0; this.rng = mulberry(setup.seed || 1);
     const preset = START_PRESETS[setup.start || 'normal'];
     this.speed = setup.speed || 1; this.over = null;
+    this.fun = !!setup.fun; this.crates = []; this.meteors = []; this.eventAt = 1400;
     this.players = setup.players.map((p, i) => ({
       id: i, name: p.name, race: p.race, color: p.color ?? i, team: p.team ?? i, ai: p.ai || null, biome: p.biome, human: !p.ai,
       res: { ...preset.res }, era: preset.era, up: { weap: 0, arm: 0, log: 0, eco: 0, racial: 0 }, popCap: 0, popUsed: 0, pwProd: 0, pwUse: 0, pf: 1, alive: true,
@@ -213,17 +215,20 @@ export class Game {
     let cover = 0; if (tg.k === 'u' && tg.layer >= 0 && !d.fly) cover = TCOVER[this.tileAt(tg.layer, tg.x, tg.y)];
     const ar = this.armorOf(tg);
     let v = dmg * m * mult * (1 - cover) * (100 / (100 + ar * 9));
+    // veteráni: víc ublíží a víc vydrží
+    const by = src ? this.ents.get(src) : null; if (by && by.rank) v *= 1 + by.rank * .15; if (tg.rank) v *= 1 - tg.rank * .1;
     if (v < 1) v = 1;
     tg.hurt = this.tick;
     if (tg.sh > 0) { if (tg.sh >= v) { tg.sh -= v; return; } v -= tg.sh; tg.sh = 0; }
     tg.hp -= v;
     if (tg.owner >= 0 && srcOwner >= 0 && tg.k !== 'b') this.alert(tg.owner, tg);
     else if (tg.owner >= 0 && tg.k === 'b') this.alert(tg.owner, tg);
-    if (tg.hp <= 0) this.kill(tg, srcOwner);
+    if (tg.hp <= 0) this.kill(tg, srcOwner, src);
   }
   alert(pid, e) { const p = this.players[pid]; if (!p || p.human === false) return; if (this.tick - (p.lastAlert || -999) > 200) { p.lastAlert = this.tick; p.notes.push({ k: 'attack', l: e.layer, x: Math.round(e.x), y: Math.round(e.y) }); } }
-  kill(e, by) {
+  kill(e, by, killer) {
     if (e.dead) return; e.dead = true;
+    if (this.fun && killer) reward(this, killer, e);
     const d = this.def(e);
     if (e.owner >= 0) this.players[e.owner].st.lost++;
     if (by >= 0 && by !== e.owner) this.players[by].st.kills++;
@@ -256,6 +261,7 @@ export class Game {
     this.tick++;
     this.buildGrids();
     for (const ai of this.ais) ai.think();
+    if (this.fun) stepEvents(this);
     // bouře
     if (this.tick % 20 === 0) for (const p of this.planets) { const B = BIOMES[p.biome]; if (!B.storm) continue; p.stormT--; if (p.stormT <= 0) { p.storm = p.storm ? 0 : 1; p.stormT = p.storm ? 25 + Math.floor(this.rng() * 20) : 70 + Math.floor(this.rng() * 90); } }
     const list = [...this.ents.values()];
@@ -277,9 +283,9 @@ export class Game {
       this.near(im.layer, cx, cy, im.splash + 40, e => {
         if (e.dead || !this.hostile(im.owner, e.owner) || e.k === 'n') return;
         const dd = Math.hypot(e.x - cx, e.y - cy) - (e.k === 'b' ? 20 : this.def(e).r * .5); if (dd > im.splash) return;
-        this.damage(e, im.dmg * (1 - Math.max(0, dd) / im.splash * .55), im.ty, null, im.owner, im.mult);
+        this.damage(e, im.dmg * (1 - Math.max(0, dd) / im.splash * .55), im.ty, im.sid, im.owner, im.mult);
       });
-    } else if (tg && !tg.dead && tg.layer === im.layer) this.damage(tg, im.dmg, im.ty, null, im.owner, im.mult);
+    } else if (tg && !tg.dead && tg.layer === im.layer) this.damage(tg, im.dmg, im.ty, im.sid, im.owner, im.mult);
   }
   checkVictory() {
     if (this.over) return;
@@ -500,6 +506,7 @@ export class Game {
       if (e.landed) fl |= 8; if (e.trans > 0) fl |= 128; if (e.boostT > 0) fl |= 16;
       if (e.g && e.g.carry > 0) fl |= 32; if (e.g && e.g.st === 1) fl |= 64;
       if (e.mv) fl |= 1;
+      if (e.rank) fl |= e.rank << 8;
       let ex = null;
       if (e.k === 'n') ex = [Math.round(e.amount)];
       else if (e.k === 'b') { ex = { pr: +e.prog.toFixed(3) }; if (e.owner === pid) { ex.q = e.queue.map(q => [TYPE_IDX[q.t], +(1 - q.left / q.total).toFixed(2), q.res ? 1 : 0]); if (e.res) ex.rs = [e.res.id, +(1 - e.res.left / e.res.total).toFixed(2)]; if (e.rally) ex.rl = [Math.round(e.rally.x), Math.round(e.rally.y)]; } }
@@ -517,6 +524,7 @@ export class Game {
     return {
       tick: this.tick, res: p.res, era: p.era, up: p.up, pop: [p.popUsed, p.popCap], pw: [p.pwProd, p.pwUse], alive: this.players.map(q => q.alive), ally: this.ally, offers: this.offers.filter(o => o.to === pid || o.from === pid),
       storm: this.planets.map(q => q.storm), ents, ev: evs, notes, over: this.over,
+      cr: this.crates.map(c => [c.id, c.l, c.x, c.y]), mt: this.meteors.map(m => [m.l, m.x, m.y, m.r, Math.max(0, m.at - this.tick)]),
       stats: this.players.map(q => [q.st.kills, q.st.lost, q.st.built, q.era, q.popUsed]), planetsOwned: this.planets.map(pl => { const o = new Set(); for (const e of this.ents.values()) if (e.k === 'b' && e.layer === pl.id && e.built) o.add(e.owner); return [...o]; }),
     };
   }

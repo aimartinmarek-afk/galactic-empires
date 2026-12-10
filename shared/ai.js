@@ -24,7 +24,7 @@ export class AI {
     }
     if (!S.hq.length && !S.bld.length) return;
     this.home = S.hq[0] ? S.hq[0].layer : (S.bld[0] ? S.bld[0].layer : me);
-    this.eco(); this.build(); this.train(); this.research(); this.military();
+    this.eco(); this.rebalance(); this.build(); this.train(); this.research(); this.military();
   }
   site(layer, key, near) {
     const g = this.g, d = DEFS[key], pl = g.planets[layer];
@@ -50,6 +50,8 @@ export class AI {
     if (ok) this.S.cons++;
     return ok;
   }
+  // chybí na jednotku vzácná surovina? pak se vyrobí obyčejná
+  noRare(key) { const c = DEFS[key].c; return (c.gold || 0) > this.p.res.gold || (c.ame || 0) > this.p.res.ame; }
   count(role) { return (this.S.byRole[role] || []).length; }
   eco() {
     const g = this.g, S = this.S, p = this.p;
@@ -57,11 +59,38 @@ export class AI {
     for (const w of S.workers) {
       if (w.o.t !== 'idle') continue;
       const layer = w.layer; if (layer < 0) continue;
-      const need = { iron: p.res.iron / 700, crystal: p.res.crystal / 450 * (p.era >= 2 ? .8 : 1.6), fuel: p.res.fuel / 300 * (p.era >= 3 ? .8 : 2.5) }; const want = Object.keys(need).sort((a, b) => need[a] - need[b] + (g.rng() - .5) * .3)[0];
+      const need = { iron: p.res.iron / 700, crystal: p.res.crystal / 450 * (p.era >= 2 ? .8 : 1.6), fuel: p.res.fuel / 300 * (p.era >= 3 ? .8 : 2.5), gold: p.res.gold / 120 * (p.era >= 2 ? 1 : 6) + .35, ame: p.res.ame / 100 * (p.era >= 2 ? 1 : 6) + .35 };
+      const wants = Object.keys(need).map(k => [k, need[k] + (g.rng() - .5) * .3]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
       const hq = S.hq.find(h => h.layer === layer) || S.hq[0]; if (!hq || hq.layer !== layer) continue;
       let best = null, bd = 1e9;
-      for (const e of g.ents.values()) if (e.k === 'n' && e.layer === layer && DEFS[e.t].res === want) { const dd = Math.hypot(e.x - hq.x, e.y - hq.y); if (dd < bd && dd < 34 * TILE) { bd = dd; best = e; } }
+      // nejpotřebnější surovina, která je poblíž ještě k mání
+      for (const want of wants) {
+        for (const e of g.ents.values()) if (e.k === 'n' && e.layer === layer && DEFS[e.t].res === want) { const dd = Math.hypot(e.x - hq.x, e.y - hq.y); if (dd < bd && dd < 34 * TILE) { bd = dd; best = e; } }
+        if (best) break;
+      }
       if (best) this.cmd({ c: 'gather', ids: [w.id], nid: best.id });
+    }
+  }
+  // každé suroviny se musí někdo věnovat: občas přehodit dělníka od nejobsazenější
+  rebalance() {
+    const g = this.g, S = this.S, p = this.p;
+    if (g.tick < (this.nextBal || 0)) return;
+    this.nextBal = g.tick + 200;
+    const on = {}; for (const w of S.workers) if (w.o.t === 'gather' && w.g && w.layer === this.home) (on[w.g.ct] ||= []).push(w);
+    const hq = S.hq.find(h => h.layer === this.home); if (!hq) return;
+    // kolik dělníků která surovina potřebuje; od plných zásob se dělníci vracejí k železu
+    const min = { crystal: p.res.crystal < 500 ? 2 : 0, gold: p.era >= 2 && p.res.gold < 200 ? 1 : 0, ame: p.era >= 2 && p.res.ame < 150 ? 1 : 0, fuel: p.era >= 2 && p.res.fuel < 300 ? 2 : 0, iron: 5 };
+    for (const [res, cap] of [['gold', 350], ['ame', 300], ['crystal', 700]]) if (p.res[res] > cap && on[res]?.length) {
+      let best = null, bd = 34 * TILE;
+      for (const e of g.ents.values()) if (e.k === 'n' && e.layer === this.home && DEFS[e.t].res === 'iron') { const dd = Math.hypot(e.x - hq.x, e.y - hq.y); if (dd < bd) { bd = dd; best = e; } }
+      if (best) { const w = on[res].pop(); (on.iron ||= []).push(w); this.cmd({ c: 'gather', ids: [w.id], nid: best.id }); }
+    }
+    for (const res of ['iron', 'crystal', 'fuel', 'gold', 'ame']) {
+      if ((on[res]?.length || 0) >= min[res]) continue;
+      const from = Object.entries(on).filter(([k]) => k !== res).sort((a, b) => b[1].length - a[1].length)[0]?.[1]; if (!from || from.length < 3) continue;
+      let best = null, bd = 34 * TILE;
+      for (const e of g.ents.values()) if (e.k === 'n' && e.layer === this.home && DEFS[e.t].res === res) { const dd = Math.hypot(e.x - hq.x, e.y - hq.y); if (dd < bd) { bd = dd; best = e; } }
+      if (best) { const w = from.pop(); this.cmd({ c: 'gather', ids: [w.id], nid: best.id }); }
     }
   }
   build() {
@@ -98,8 +127,10 @@ export class AI {
     const reserve = S.cons < 1 && p.res.iron < 160;
     const bar = (S.byRole.barracks || []).filter(b => b.built), fac = (S.byRole.factory || []).filter(b => b.built), sp = (S.byRole.spaceport || []).filter(b => b.built);
     const infL = ['inf1', 'inf1', 'inf2', 'heavy', 'inf1', 'sniper', 'support', 'inf2'], facL = ['tank1', 'scout', 'tank2', 'tank2', 'arty', 'air1', 'walker'];
-    for (const b of bar) { const role = infL[(this.comp++) % infL.length]; if (DEFS[`${R}_${role}`].era <= p.era) q(b, role); else q(b, 'inf1'); }
-    for (const b of fac) { const role = facL[(this.comp++) % facL.length]; if (DEFS[`${R}_${role}`].era <= p.era) q(b, role); else q(b, 'tank1'); }
+    const next = TECHS['era' + (p.era + 1)];
+    if (next && p.era >= 2 && S.army.length >= this.cfg.army && !g.canAfford(p, next.c) && S.hq.some(h => !h.res)) return;
+    for (const b of bar) { const role = infL[(this.comp++) % infL.length]; if (DEFS[`${R}_${role}`].era > p.era || this.noRare(`${R}_${role}`)) q(b, 'inf1'); else q(b, role); }
+    for (const b of fac) { const role = facL[(this.comp++) % facL.length]; if (DEFS[`${R}_${role}`].era > p.era || this.noRare(`${R}_${role}`)) q(b, 'tank1'); else q(b, role); }
     // lodě
     const transports = S.ships.filter(s => s.t === `${R}_s_transport`).length;
     const enemyElsewhere = this.targetPlayer() && this.targetLayer() !== this.home;
