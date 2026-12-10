@@ -6,11 +6,14 @@ import * as XB from './xeno.js';
 import * as U from './units.js';
 import { terran, trooper, mek, xeno } from './rig.js';
 import { realistic, soften } from './fx.js';
+import { punch } from './decor.js';
+import { imageBuilding, imageUnit, imageDeco, imageNode, onSpritesReady, state as sprites } from './sprites.js';
+export { onSpritesReady };
 import { paintChunk, CHUNK } from './terrain.js';
 import { DEFS, BIOMES } from '../../shared/data.js';
 
 export { CHUNK };
-export const UNIT_K = .8;                       // světových px na pixel artu
+export const UNIT_K = .9;                       // světových px na pixel artu
 export const DIRS = 8;
 
 // týmová barva nahradí modrou (Terrané), tyrkys (Mekanoidi) a záři (Xenomorfové)
@@ -37,12 +40,15 @@ const BUILD = {
 };
 const bcache = new Map();
 export function buildingArt(key, team) {
+  const img = imageBuilding(key, team); if (img) return img;
   const id = key + '|' + team; let s = bcache.get(id); if (s) return s;
   const d = DEFS[key];
-  const a = withTeam(d.race, team, () => { const art = BUILD[d.race][d.role](); return d.race === 'xeno' ? realistic(art, 5, .45) : realistic(art, d.role.length * 7, .85); });
+  const a = withTeam(d.race, team, () => { const art = BUILD[d.race][d.role](); return punch(d.race === 'xeno' ? realistic(art, 5, .45) : realistic(art, d.role.length * 7, .7)); });
   const box = opaque(a), cv = toCanvas(a, box);
-  const k = Math.min(.66, d.w * 32 * 1.2 / cv.width);
+  const k = Math.min(.72, d.w * 32 * 1.34 / cv.width);
   s = { cv, k, w: cv.width * k, h: cv.height * k, turret: d.role === 'turret', topY: d.role === 'turret' ? ({ terran: 36, mek: 30, xeno: 26 })[d.race] * k : 0 };
+  // ústí komínů v pixelech artu → světové px od levého horního rohu spritu
+  s.vents = (d.race === 'terran' ? { power: [[82, 70], [114, 94]], factory: [[114, 30], [148, 30]] }[d.role] || [] : []).map(([x, y]) => [(x - box.l) * k, (y - box.t) * k]);
   bcache.set(id, s); return s;
 }
 const tcache = new Map();
@@ -94,11 +100,12 @@ const isTrooper = d => d.race === 'terran' && (d.role === 'worker' || d.role.sta
 const hasTurret = d => (d.race === 'terran' && (d.role === 'tank1' || d.role === 'tank2' || d.role === 'arty')) || (d.race === 'mek' && d.role === 'tank1');
 export const dirOf = a => ((Math.round(a / 6.2832 * DIRS) % DIRS) + DIRS) % DIRS;
 export function unitArt(key, team, face, turretFace, frame) {
+  const img = imageUnit(key, team, face, frame); if (img) return img;
   const d = DEFS[key], troop = isTrooper(d);
   const left = troop && Math.cos(face) < 0;
   const dir = troop ? (left ? 1 : 0) : dirOf(face), tdir = hasTurret(d) ? dirOf(turretFace) : dir, f = frame % 4;
   const id = `${key}|${team}|${dir}|${tdir}|${f}`; let s = ucache.get(id); if (s) return s;
-  const a = withTeam(d.race, team, () => { const art = drawUnit(d, dir / DIRS * 6.2832, tdir / DIRS * 6.2832, f, left); return troop ? art : d.race === 'xeno' ? soften(art, .45, .15) : realistic(art, 3, .5); });
+  const a = withTeam(d.race, team, () => { const art = drawUnit(d, dir / DIRS * 6.2832, tdir / DIRS * 6.2832, f, left); return punch(troop ? art : d.race === 'xeno' ? soften(art, .45, .15) : realistic(art, 3, .5)); });
   const an = a.anchor || { x: a.w / 2, y: a.h * .66 };
   const box = opaque(a), cv = toCanvas(a, box);
   const k = troop ? UNIT_K + .06 : UNIT_K;
@@ -109,11 +116,12 @@ export function unitArt(key, team, face, turretFace, frame) {
 
 // ---------------------------------------------------------------- příroda a suroviny
 const dcache = new Map();
-const wrap = (a, k) => { const box = opaque(a), cv = toCanvas(a, box); return { cv, k, w: cv.width * k, h: cv.height * k }; };
+const wrap = (a, k) => { punch(a, 1.24, 1.12); const box = opaque(a), cv = toCanvas(a, box); return { cv, k, w: cv.width * k, h: cv.height * k }; };
 const tinted = (base, color) => { const c = hex(color); return [mixc(c, [0, 0, 0], .72), mixc(c, [0, 0, 0], .52), mixc(c, [0, 0, 0], .32), mixc(c, [0, 0, 0], .14), color, mixc(c, [255, 250, 220], .24), mixc(c, [255, 255, 255], .55)]; };
 function withPal(target, ramp, fn) { const keep = target.slice(); target.splice(0, 7, ...ramp); try { return fn(); } finally { target.splice(0, 7, ...keep); } }
 export const usesPixelDeco = (biome, kind) => kind === 'rock' ? !['crystal', 'iceSpire'].includes(BIOMES[biome].deco) : ['tree', 'bigtree', 'palm'].includes(BIOMES[biome].deco);
 export function decoArt(biome, kind, v) {
+  const img = imageDeco(biome, kind, v); if (img) return img;
   const id = `${biome}|${kind}|${v}`; let s = dcache.get(id); if (s) return s;
   const B = BIOMES[biome];
   if (kind === 'rock') s = wrap(withPal(P.rock, tinted(P.rock, mixc(hex(B.rk[1] || B.rk[0]), [24, 24, 20], .28)), () => soften(U.rock(v * 3 + 1, 11 + (v % 3) * 2), .4, .2)), .66);
@@ -122,6 +130,7 @@ export function decoArt(biome, kind, v) {
   dcache.set(id, s); return s;
 }
 export function nodeArt(type, v) {
+  const img = imageNode(type, v); if (img) return img;
   const id = `n|${type}|${v}`; let s = dcache.get(id); if (s) return s;
   let a;
   if (type === 'crystal') a = U.crystals(v + 1);
@@ -143,7 +152,7 @@ export function nodeArt(type, v) {
 let budget = 0;
 export function terrainBudget(ms) { budget = ms; }
 export function chunkCanvas(p, cx, cy) {
-  p.chunks = p.chunks || new Map();
+  if (!p.chunks || p.chunkImg !== sprites.ready) { p.chunks = new Map(); p.chunkImg = sprites.ready; }
   const id = cx + ',' + cy; let cv = p.chunks.get(id); if (cv) return cv;
   if (budget <= 0) return null;
   const t0 = performance.now(), N = CHUNK * 32;

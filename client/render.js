@@ -5,12 +5,14 @@ import { bakedUnit, unitSprite, FRAMES } from './sprites_units.js';
 import { biomeAtlas, decoSprite, planetSprite, spaceBackground, asteroidSprite } from './sprites_world.js';
 import { silhouette, newCanvas, hex, h2 } from './px.js';
 import { Audio } from './audio.js';
-import { buildingArt, turretArt, unitArt, decoArt, usesPixelDeco, nodeArt, chunkCanvas, terrainBudget, CHUNK } from './pixel/game.js';
+import { buildingArt, turretArt, unitArt, decoArt, usesPixelDeco, nodeArt, chunkCanvas, terrainBudget, CHUNK, onSpritesReady } from './pixel/game.js';
+import { paveTile, creepBlob, flag, boomFrame, puff, BOOM_FRAMES } from './pixel/decor.js';
 
 export const R = { cv: null, ctx: null, W: 0, H: 0, time: 0, parts: [], projs: [], decals: [], rings: [], lightCv: null, shadowCache: new WeakMap(), fogImg: null, spaceFog: null, shake: 0, snow: [], hover: null, minimapDirty: 0 };
 S.ui = S.ui || { drag: null, placing: null, cmdMode: null, hoverId: 0, mouse: { x: -100, y: -100 } };
 
 export function initRender(canvas) {
+  onSpritesReady(() => { R.shadowCache = new WeakMap(); });
   R.cv = canvas; R.ctx = canvas.getContext('2d', { alpha: false });
   const rs = () => { R.W = canvas.width = window.innerWidth; R.H = canvas.height = window.innerHeight; R.lightCv = newCanvas(Math.ceil(R.W / 2), Math.ceil(R.H / 2)); };
   rs(); window.addEventListener('resize', rs);
@@ -32,7 +34,7 @@ const teamOf = o => teamColor(o);
 
 // ---------------------------------------------------------------- hlavní smyčka
 export function frame(dt) {
-  R.time += dt; const ctx = R.ctx; ctx.imageSmoothingEnabled = false; clampCam();
+  R.time += dt; const ctx = R.ctx; ctx.imageSmoothingEnabled = false; ctx.imageSmoothingQuality = 'high'; clampCam();
   processEvents(dt);
   if (S.view === -1) drawSpace(ctx, dt); else drawPlanet(ctx, dt);
   drawOverlayUI(ctx);
@@ -58,6 +60,7 @@ function drawPlanet(ctx, dt) {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * p.w + x, t = tiles[i]; if (!vis[i]) continue;
     if (t === T.FOREST || t === T.ROCK) draws.push({ y: y * TILE + TILE - ((x * 13 + y * 7) % 9), kind: 'deco', x: x * TILE + 16 + ((x * 11 + y * 5) % 13) - 6, tile: t, v: (x * 31 + y * 17) & 3, dim: vis[i] === 1 });
+    if (t === T.FOREST && (x + y * 3) % 4 === 1) draws.push({ y: y * TILE + 8, kind: 'deco', x: x * TILE + 24 + ((y * 7) % 7), tile: t, v: (x * 3 + y) & 3, dim: vis[i] === 1 });
     if (t === T.FOREST && (x + y) % 2 === 0) draws.push({ y: y * TILE + 17, kind: 'deco', x: x * TILE + 2 + ((x * 5) % 9), tile: t, v: (x + y * 3) & 3, dim: vis[i] === 1 });
   }
   // lávové záře (aditivní)
@@ -67,6 +70,7 @@ function drawPlanet(ctx, dt) {
   const present = new Set();
   for (const e of S.ents.values()) { if (e.layer !== S.view) continue; present.add(e.id); if (!inView(e.rx, e.ry)) continue; stepEnt(e, dt); draws.push({ y: e.def.k === 'b' ? e.y + e.def.h * 16 : e.ry + (e.def.fly ? 30 : e.def.r * .5), kind: 'ent', e }); }
   for (const e of S.mem.values()) { if (e.layer !== S.view || present.has(e.id) || !inView(e.x, e.y)) continue; draws.push({ y: e.def.k === 'b' ? e.y + e.def.h * 16 : e.y, kind: 'ghost', e }); }
+  drawBases(ctx, p, x0, y0, x1, y1);
   // stíny
   for (const d of draws) if (d.kind === 'ent') drawShadow(ctx, d.e);
   for (const d of R.decals) if (d.layer === S.view && inView(d.x, d.y)) drawDecal(ctx, d);
@@ -85,12 +89,34 @@ function drawPlanet(ctx, dt) {
   drawFog(ctx, p);
   // atmosféra
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  { const sg = ctx.createLinearGradient(0, 0, R.W * .7, R.H); sg.addColorStop(0, 'rgba(255,236,190,.10)'); sg.addColorStop(.5, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(10,20,60,.18)'); ctx.fillStyle = sg; ctx.fillRect(0, 0, R.W, R.H); }
+  { const sg = ctx.createLinearGradient(0, 0, R.W * .7, R.H); sg.addColorStop(0, 'rgba(255,236,190,.10)'); sg.addColorStop(.5, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(10,20,60,.1)'); ctx.fillStyle = sg; ctx.fillRect(0, 0, R.W, R.H); }
   if (B.tint[3] > 0) { ctx.fillStyle = `rgba(${B.tint[0]},${B.tint[1]},${B.tint[2]},${B.tint[3]})`; ctx.fillRect(0, 0, R.W, R.H); }
   if (B.dark) drawDarkness(ctx, light, c, z, .62); else if (lava) drawDarkness(ctx, light, c, z, .22);
   weather(ctx, p, B, dt);
   // vignette
-  const g = ctx.createRadialGradient(R.W / 2, R.H / 2, R.H * .45, R.W / 2, R.H / 2, R.H * .95); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,10,.38)'); ctx.fillStyle = g; ctx.fillRect(0, 0, R.W, R.H);
+  const g = ctx.createRadialGradient(R.W / 2, R.H / 2, R.H * .45, R.W / 2, R.H / 2, R.H * .95); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,10,.24)'); ctx.fillStyle = g; ctx.fillRect(0, 0, R.W, R.H);
+}
+// dlážděné základny kolem budov a sliz kolem úlů
+function drawBases(ctx, p, x0, y0, x1, y1) {
+  const paved = new Map(), creep = new Set();
+  const add = e => {
+    if (e.layer !== S.view || e.def.k !== 'b') return;
+    const d = e.def, tx = Math.round(e.x / TILE - d.w / 2), ty = Math.round(e.y / TILE - d.h / 2), m = d.race === 'xeno' ? 2 : 1;
+    if (tx > x1 + 4 || ty > y1 + 4 || tx + d.w < x0 - 4 || ty + d.h < y0 - 4) return;
+    for (let y = ty - m; y < ty + d.h + m; y++) for (let x = tx - m; x < tx + d.w + m; x++) {
+      if (x < 0 || y < 0 || x >= p.w || y >= p.h) continue;
+      const i = y * p.w + x, t = p.tiles[i]; if (!p.vis[i] || t === T.SHALLOW || t === T.DEEP || t === T.FOREST || t === T.ROCK) continue;
+      if (d.race === 'xeno') creep.add(i); else paved.set(i, d.race);
+    }
+  };
+  for (const e of S.ents.values()) add(e);
+  for (const e of S.mem.values()) if (!S.ents.has(e.id)) add(e);
+  for (const i of creep) { const x = i % p.w, y = (i / p.w) | 0; ctx.drawImage(creepBlob((x * 7 + y * 13) % 29 === 1 ? 1 : 2 + (x * 3 + y * 5) % 6), x * TILE - 20 + ((x * 29 + y * 11) % 25) - 12, y * TILE - 12 + ((y * 23 + x * 7) % 19) - 9); }
+  for (const [i, race] of paved) {
+    const x = i % p.w, y = (i / p.w) | 0;
+    const edges = (paved.has(i - p.w) ? 0 : 1) | (paved.has(i + 1) ? 0 : 2) | (paved.has(i + p.w) ? 0 : 4) | (paved.has(i - 1) ? 0 : 8);
+    ctx.drawImage(paveTile(race, x & 3, y & 3, edges), x * TILE, y * TILE, TILE + .5, TILE + .5);
+  }
 }
 function drawDarkness(ctx, light, c, z, a) {
   const lc = R.lightCv, l = lc.getContext('2d'); l.setTransform(1, 0, 0, 1, 0, 0); l.globalCompositeOperation = 'source-over'; l.clearRect(0, 0, lc.width, lc.height); l.fillStyle = `rgba(4,8,22,${a})`; l.fillRect(0, 0, lc.width, lc.height); l.globalCompositeOperation = 'destination-out';
@@ -135,7 +161,7 @@ const artOf = e => { const moving = e.fl & 1 || (e.def.fly && e.def.k === 'u'); 
 const groundY = e => e.ry + e.def.r * .4;
 function drawShadow(ctx, e) {
   const d = e.def;
-  if (d.k === 'b') { const w = d.w * TILE, bottom = e.y + d.h * 16; softShadow(ctx, e.x + w * .16, bottom - d.h * 13, w * .62, d.h * 14, .3); return; }
+  if (d.k === 'b') { const w = d.w * TILE, bottom = e.y + d.h * 16; softShadow(ctx, e.x + w * .16, bottom - d.h * 13, w * .62, d.h * 14, .3); ctx.strokeStyle = teamOf(e.owner); ctx.globalAlpha = .55; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(e.x, bottom - d.h * 8, w * .6, d.h * 11, 0, 0, 6.3); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineWidth = 1; return; }
   if (d.k === 'n' || S.view === -1) return;
   if (d.k === 's') { softShadow(ctx, e.rx + 14, e.ry + 22, d.size * .35, d.size * .16); return; }
   const a = artOf(e);
@@ -162,7 +188,7 @@ function drawEnt(ctx, e, light) {
   ctx.imageSmoothingEnabled = camFor(S.view).z * a.k < 1; ctx.drawImage(a.cv, e.rx + a.ox, gy + a.oy, a.w, a.h); ctx.imageSmoothingEnabled = false;
   if (e.fl & 16) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,220,100,.25)'; ctx.beginPath(); ctx.arc(e.rx, e.ry, d.r + 4, 0, 6.3); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
   if (d.fly && d.k === 'u') { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(120,200,255,.35)'; ctx.beginPath(); ctx.arc(e.rx - Math.cos(e.rface) * 12, e.ry - Math.sin(e.rface) * 12 + fy, 3, 0, 6.3); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
-  if (e.fl & 2) { const a = e.rtf, mx = e.rx + Math.cos(a) * (d.r + 8), my = e.ry + Math.sin(a) * (d.r + 8) + fy; light.push([mx, my, 40, '255,190,90', .4]); ctx.globalCompositeOperation = 'lighter'; glow(ctx, mx, my, 12, '255,200,110', .95); ctx.globalCompositeOperation = 'source-over'; }
+  if (e.fl & 2) { const a = e.rtf, mx = e.rx + Math.cos(a) * (d.r + 8), my = e.ry + Math.sin(a) * (d.r + 8) + fy; light.push([mx, my, 40, '255,190,90', .4]); ctx.globalCompositeOperation = 'lighter'; glow(ctx, mx, my, 14, '255,180,80', .95); if (Math.random() < .6) { ctx.strokeStyle = 'rgba(255,236,170,.95)'; ctx.lineWidth = 2; ctx.beginPath(); for (const [da, len] of [[0, 13], [.8, 6], [-.8, 6]]) { ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(a + da) * len, my + Math.sin(a + da) * len); } ctx.stroke(); ctx.lineWidth = 1; } ctx.globalCompositeOperation = 'source-over'; }
   if (e.fl & 32 && e.ex) { ctx.fillStyle = ['#c9a27a', '#5ad2ff', '#b8ff4a'][['iron', 'crystal', 'fuel'].indexOf(e.ex.ct)] || '#fff'; ctx.fillRect(e.rx - 3, e.ry - d.r - 8, 6, 5); ctx.strokeStyle = '#000'; ctx.strokeRect(e.rx - 3, e.ry - d.r - 8, 6, 5); }
   if (e.fl & 64 && Math.random() < .2) part({ layer: e.layer, x: e.rx + Math.cos(e.rface) * 14, y: e.ry + Math.sin(e.rface) * 14, vx: (Math.random() - .5) * 40, vy: -20 - Math.random() * 20, life: .4, max: .4, type: 'spark', size: 2 });
   if (e.fl & 1 && !d.fly && Math.random() < .15 && d.r > 14) part({ layer: e.layer, x: e.rx - Math.cos(e.rface) * d.r * .8, y: e.ry - Math.sin(e.rface) * d.r * .8 + 4, vx: 0, vy: -4, life: .8, max: .8, type: 'dust', size: 5 });
@@ -190,7 +216,12 @@ function drawBuilding(ctx, e, light, ghost) {
       ctx.strokeStyle = 'rgba(255,180,60,.8)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, bottom); ctx.lineTo(x, top); ctx.lineTo(x + s.w, top); ctx.lineTo(x + s.w, bottom); ctx.stroke();
       if (Math.random() < .3) part({ layer: e.layer, x: e.x + (Math.random() - .5) * s.w, y: top, vx: (Math.random() - .5) * 60, vy: -20, life: .35, max: .35, type: 'spark', size: 2 });
     }
-  } else ctx.drawImage(s.cv, x, y, s.w, s.h);
+  } else if (s.face && Math.cos(e.rtf || 0) * s.face < -0.1) { ctx.translate(e.x, 0); ctx.scale(-1, 1); ctx.drawImage(s.cv, -s.w / 2, y, s.w, s.h); }
+  else ctx.drawImage(s.cv, x, y, s.w, s.h);
+  if (!building && !ghost) {
+    if (!s.image && d.role === 'hq' && d.race !== 'xeno') for (const side of [-1, 1]) { const cv = flag(team, Math.floor(R.time * 6 + e.id + side) & 3); ctx.drawImage(cv, e.x + side * (d.w * 16 + 4) - 4, bottom - 54); }
+    for (const [vx, vy] of s.vents) if (Math.random() < .07) part({ layer: e.layer, x: x + vx, y: y + vy - 3, vx: 5 + Math.random() * 6, vy: -17 - Math.random() * 7, life: 2.6, max: 2.6, type: 'puff', size: 6, light: 1, v: Math.random() * 4 | 0 });
+  }
   const gunY = bottom - s.topY;
   if (s.turret && !building) { const t = turretArt(key, team, e.rtf || 0), k = .62, sink = d.race === 'terran' ? 14 : 8; ctx.drawImage(t.cv, e.x - t.ax * k, gunY - (t.ay - sink) * k, t.cv.width * k, t.cv.height * k); }
   ctx.restore();
@@ -303,12 +334,14 @@ function processEvents(dt) {
       const col = FXC[ev.fx] || '255,200,120', sz = ev.s ? 10 + ev.s * .3 : 6;
       part({ layer: ev.l, x: ev.x, y: ev.y, vx: 0, vy: 0, life: .22, max: .22, type: 'glow', size: sz * 1.8, c: col });
       for (let i = 0; i < (ev.s ? 8 : 3); i++) { const a = Math.random() * 6.3, v = 40 + Math.random() * 90; part({ layer: ev.l, x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 20, life: .4, max: .4, type: 'spark', size: 2, c: col }); }
-      if (ev.s) { part({ layer: ev.l, x: ev.x, y: ev.y, vx: 0, vy: -10, life: .9, max: .9, type: 'smoke', size: ev.s * .3 }); R.decals.push({ layer: ev.l, x: ev.x, y: ev.y, kind: ev.fx === 'acid' || ev.fx === 'bile' ? 'acid' : 'scorch', r: 8 + ev.s * .25, life: 25 }); if (ev.s > 30) R.shake = Math.max(R.shake, 2); }
+      if (ev.s) { part({ layer: ev.l, x: ev.x, y: ev.y, vx: 0, vy: 0, life: .55, max: .55, type: 'boom', size: 24 + ev.s * .8 }); part({ layer: ev.l, x: ev.x, y: ev.y, vx: 0, vy: -10, life: .9, max: .9, type: 'smoke', size: ev.s * .3 }); R.decals.push({ layer: ev.l, x: ev.x, y: ev.y, kind: ev.fx === 'acid' || ev.fx === 'bile' ? 'acid' : 'scorch', r: 8 + ev.s * .25, life: 25 }); if (ev.s > 30) R.shake = Math.max(R.shake, 2); }
       if (['acid', 'bile', 'acidS'].includes(ev.fx)) R.decals.push({ layer: ev.l, x: ev.x, y: ev.y, kind: 'acid', r: 8, life: 14 });
       if (inViewW(ev.x, ev.y)) Audio.fx('hit', 'x');
     } else if (ev.e === 'die') {
       const z = ev.z || 1; if (ev.l === -1) { part({ layer: -1, x: ev.x, y: ev.y, vx: 0, vy: 0, life: .9, max: .9, type: 'ring', size: 30 + z * 40 }); }
       part({ layer: ev.l, x: ev.x, y: ev.y, vx: 0, vy: 0, life: .45, max: .45, type: 'glow', size: 16 + z * 18, c: '255,200,110' });
+      for (let i = 0; i < Math.min(5, Math.ceil(z)); i++) part({ layer: ev.l, x: ev.x + (i ? (Math.random() - .5) * 28 * z : 0), y: ev.y - 6 + (i ? (Math.random() - .5) * 18 * z : 0), vx: 0, vy: -6, life: .7 + i * .09, max: .7, type: 'boom', size: 34 + Math.min(z, 4) * 13 });
+      for (let i = 0; i < 2 + Math.min(z, 4); i++) part({ layer: ev.l, x: ev.x + (Math.random() - .5) * 18 * z, y: ev.y - 8, vx: 6 + Math.random() * 10, vy: -16 - Math.random() * 14, life: 2.4, max: 2.4, type: 'puff', size: 7 + z * 2, v: Math.random() * 4 | 0 });
       const n = Math.min(40, 8 + z * 8); for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, v = (30 + Math.random() * 110) * Math.sqrt(z); part({ layer: ev.l, x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 25, life: .6 + Math.random() * .8, max: 1.2, type: i % 3 ? 'fire' : 'debris', size: 3 + Math.random() * 4 * Math.sqrt(z), c: '70,70,80' }); }
       for (let i = 0; i < 4 + z * 2; i++) part({ layer: ev.l, x: ev.x + (Math.random() - .5) * 20 * z, y: ev.y + (Math.random() - .5) * 14 * z, vx: (Math.random() - .5) * 14, vy: -14 - Math.random() * 14, life: 1.8, max: 1.8, type: 'smoke', size: 8 + z * 5 });
       if (ev.l >= 0) { if (ev.k === 'b') R.decals.push({ layer: ev.l, x: ev.x, y: ev.y, kind: 'rubble', r: 20 + z * 9, life: 90 }); else if (ev.k === 'u') R.decals.push({ layer: ev.l, x: ev.x, y: ev.y, kind: ev.t !== undefined && /xeno/.test(TYPE_LIST[ev.t]) ? 'goo' : 'wreck', r: 6 + z * 5, life: 40, a: ev.f }); }
@@ -349,13 +382,15 @@ function drawFx(ctx, layer, light) {
     else if (p.kind === 'rocket' || p.kind === 'torpedo' || p.kind === 'sporeT') { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = '#ddd'; ctx.globalCompositeOperation = 'source-over'; ctx.fillRect(-4, -1.5, 8, 3); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(-6, 0, 0, -6, 0, 9); g.addColorStop(0, `rgba(${p.c},.9)`); g.addColorStop(1, `rgba(${p.c},0)`); ctx.fillStyle = g; ctx.fillRect(-16, -9, 20, 18); ctx.restore(); if (Math.random() < .8) part({ layer, x: x - Math.cos(ang) * 5, y: y - Math.sin(ang) * 5, vx: 0, vy: -4, life: .7, max: .7, type: 'smoke', size: 3.5, c: 'rgba(200,200,200' }); light.push([x, y, 30, p.c, .3]); }
     else if (p.kind === 'flame') { for (let i = 0; i < 3; i++) part({ layer, x, y, vx: (Math.random() - .5) * 30, vy: (Math.random() - .5) * 30, life: .4, max: .4, type: 'fire', size: 5 + k * 9 }); }
     else if (p.kind === 'plasma' || p.kind === 'plasmaS' || p.kind === 'acid' || p.kind === 'acidS' || p.kind === 'bile') { const r = p.kind === 'plasmaS' ? 6 : 4; glow(ctx, x, y, r * 3, p.c, .95); glow(ctx, x, y, r * 1.2, '255,255,255', .9); light.push([x, y, 36, p.c, .3]); }
-    else { const L = p.kind === 'sniper' ? 40 : 14; ctx.strokeStyle = `rgba(${p.c},.9)`; ctx.lineWidth = p.kind === 'sniper' ? 2 : 1.6; ctx.beginPath(); ctx.moveTo(x - Math.cos(ang) * L, y - Math.sin(ang) * L); ctx.lineTo(x, y); ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = .8; ctx.stroke(); }
+    else { const L = p.kind === 'sniper' ? 46 : 22; glow(ctx, x, y, 9, p.c, .9); ctx.strokeStyle = `rgba(${p.c},.95)`; ctx.lineWidth = p.kind === 'sniper' ? 3 : 2.4; ctx.beginPath(); ctx.moveTo(x - Math.cos(ang) * L, y - Math.sin(ang) * L); ctx.lineTo(x, y); ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = .8; ctx.stroke(); }
     ctx.globalCompositeOperation = 'source-over';
   }
   // částice
   for (const p of R.parts) {
     if (p.layer !== layer) continue; const k = p.life / p.max;
-    if (p.type === 'smoke') { ctx.fillStyle = `${p.c || 'rgba(60,60,66'},${k * .5})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1.6 - k * .6), 0, 6.3); ctx.fill(); }
+    if (p.type === 'boom') { if (p.life <= p.max) { const s = p.size; ctx.globalAlpha = Math.min(1, k * 3); ctx.drawImage(boomFrame(Math.min(BOOM_FRAMES - 1, (1 - k) * BOOM_FRAMES | 0)), p.x - s / 2, p.y - s / 2, s, s); ctx.globalAlpha = 1; light.push([p.x, p.y, s * 1.4, '255,170,70', k * .4]); } }
+    else if (p.type === 'puff') { const s = p.size * (3.4 - k * 2); ctx.globalAlpha = Math.min(.82, k * 1.3); ctx.drawImage(puff(p.light ? 1 : 0, p.v), p.x - s / 2, p.y - s / 2, s, s); ctx.globalAlpha = 1; }
+    else if (p.type === 'smoke') { ctx.fillStyle = `${p.c || 'rgba(60,60,66'},${k * .5})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1.6 - k * .6), 0, 6.3); ctx.fill(); }
     else if (p.type === 'dust') { ctx.fillStyle = `rgba(170,150,120,${k * .35})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1.5 - k * .5), 0, 6.3); ctx.fill(); }
     else if (p.type === 'fire') { ctx.globalCompositeOperation = 'lighter'; glow(ctx, p.x, p.y, p.size * 1.6, `255,${Math.floor((180 * k + 40) / 20) * 20},60`, k); ctx.globalCompositeOperation = 'source-over'; light.push([p.x, p.y, p.size * 3, '255,150,60', k * .25]); }
     else if (p.type === 'glow') { ctx.globalCompositeOperation = 'lighter'; const c = p.c || '255,200,120'; glow(ctx, p.x, p.y, p.size, c, k); glow(ctx, p.x, p.y, p.size * .4, '255,255,255', k); ctx.globalCompositeOperation = 'source-over'; light.push([p.x, p.y, p.size * 2.5, c, k * .45]); }
