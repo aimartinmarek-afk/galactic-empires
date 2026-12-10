@@ -9,6 +9,7 @@ import { realistic, soften } from './fx.js';
 import { punch } from './decor.js';
 import { imageBuilding, imageUnit, imageDeco, imageNode, onSpritesReady, state as sprites } from './sprites.js';
 export { onSpritesReady };
+export { stageCount, stageArt, rubbleArt, corpseArt, planetStrip } from './sprites.js';
 import { paintChunk, CHUNK } from './terrain.js';
 import { DEFS, BIOMES } from '../../shared/data.js';
 
@@ -101,6 +102,7 @@ const hasTurret = d => (d.race === 'terran' && (d.role === 'tank1' || d.role ===
 export const dirOf = a => ((Math.round(a / 6.2832 * DIRS) % DIRS) + DIRS) % DIRS;
 export function unitArt(key, team, face, turretFace, frame) {
   const img = imageUnit(key, team, face, frame); if (img) return img;
+  if (typeof frame === 'object') frame = frame.s === 'idle' ? 0 : frame.i;
   const d = DEFS[key], troop = isTrooper(d);
   const left = troop && Math.cos(face) < 0;
   const dir = troop ? (left ? 1 : 0) : dirOf(face), tdir = hasTurret(d) ? dirOf(turretFace) : dir, f = frame % 4;
@@ -129,8 +131,8 @@ export function decoArt(biome, kind, v) {
   else s = wrap(U.pine(v * 7 + 3, (B.deco === 'bigtree' ? 66 : 50) + v * 7), .82);
   dcache.set(id, s); return s;
 }
-export function nodeArt(type, v) {
-  const img = imageNode(type, v); if (img) return img;
+export function nodeArt(type, v, amount) {
+  const img = imageNode(type, v, amount); if (img) return img;
   const id = `n|${type}|${v}`; let s = dcache.get(id); if (s) return s;
   let a;
   if (type === 'crystal') a = U.crystals(v + 1);

@@ -5,7 +5,7 @@ import { bakedUnit, unitSprite, FRAMES } from './sprites_units.js';
 import { biomeAtlas, decoSprite, planetSprite, spaceBackground, asteroidSprite } from './sprites_world.js';
 import { silhouette, newCanvas, hex, h2 } from './px.js';
 import { Audio } from './audio.js';
-import { buildingArt, turretArt, unitArt, decoArt, usesPixelDeco, nodeArt, chunkCanvas, terrainBudget, CHUNK, onSpritesReady } from './pixel/game.js';
+import { buildingArt, turretArt, unitArt, decoArt, usesPixelDeco, nodeArt, chunkCanvas, terrainBudget, CHUNK, onSpritesReady, stageCount, stageArt, rubbleArt, corpseArt, planetStrip } from './pixel/game.js';
 import { paveTile, creepBlob, flag, boomFrame, puff, BOOM_FRAMES } from './pixel/decor.js';
 
 export const R = { cv: null, ctx: null, W: 0, H: 0, time: 0, parts: [], projs: [], decals: [], rings: [], lightCv: null, shadowCache: new WeakMap(), fogImg: null, spaceFog: null, shake: 0, snow: [], hover: null, minimapDirty: 0 };
@@ -157,7 +157,12 @@ function stepEnt(e, dt) {
   if (e.def.k === 'b' && !(e.fl & 4) && e.ex && e.ex.q && e.ex.q.length && Math.random() < dt * 2 && (e.def.role === 'factory' || e.def.role === 'hq')) part({ layer: e.layer, x: e.x + e.def.w * 8, y: e.y - e.def.h * 16 - 8, vx: 4, vy: -14, life: 2, max: 2, type: 'smoke', size: 5, c: 'rgba(210,210,215' });
 }
 function softShadow(ctx, x, y, rx, ry, a = .34) { ctx.fillStyle = `rgba(6,10,18,${a})`; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 6.3); ctx.fill(); }
-const artOf = e => { const moving = e.fl & 1 || (e.def.fly && e.def.k === 'u'); return unitArt(TYPE_LIST[e.ti], teamOf(e.owner), e.rface, e.rtf || 0, moving ? Math.floor(e.def.fly ? R.time * 8 + e.id : e.anim) : 0); };
+const artOf = e => {
+  const d = e.def, moving = e.fl & 1 || (d.fly && d.k === 'u'), firing = e.fl & 2;
+  const rate = d.role === 'walker' ? 6 : 13;
+  const anim = firing ? { s: 'fire', i: Math.floor(R.time * 9 + e.id) } : moving ? { s: 'walk', i: Math.floor(R.time * rate + e.id) } : { s: 'idle', i: 0 };
+  return unitArt(TYPE_LIST[e.ti], teamOf(e.owner), firing ? e.rtf : e.rface, e.rtf || 0, anim);
+};
 const groundY = e => e.ry + e.def.r * .4;
 function drawShadow(ctx, e) {
   const d = e.def;
@@ -170,7 +175,7 @@ function drawShadow(ctx, e) {
 }
 function drawEnt(ctx, e, light) {
   const d = e.def;
-  if (d.k === 'n') { const a = nodeArt(d.res, e.id & 3), sc = .55 + .45 * Math.min(1, (e.ex?.[0] || 0) / 600); ctx.imageSmoothingEnabled = camFor(S.view).z * a.k * sc < 1; ctx.drawImage(a.cv, e.x - a.w * sc / 2, e.y - a.h * sc + 14, a.w * sc, a.h * sc); ctx.imageSmoothingEnabled = false; if (d.res === 'fuel' && Math.random() < .08) part({ layer: e.layer, x: e.x, y: e.y - 2, vx: 0, vy: -16, life: 1.5, max: 1.5, type: 'smoke', size: 5, c: 'rgba(160,230,70' }); if (d.res === 'crystal') light.push([e.x, e.y - 8, 30, '90,200,255', .3]); return; }
+  if (d.k === 'n') { const a = nodeArt(d.res, e.id & 3, e.ex?.[0]), sc = a.image ? 1 : .55 + .45 * Math.min(1, (e.ex?.[0] || 0) / 600); ctx.imageSmoothingEnabled = camFor(S.view).z * a.k * sc < 1; ctx.drawImage(a.cv, e.x - a.w * sc / 2, e.y - a.h * sc + 14, a.w * sc, a.h * sc); ctx.imageSmoothingEnabled = false; if (d.res === 'fuel' && Math.random() < .08) part({ layer: e.layer, x: e.x, y: e.y - 2, vx: 0, vy: -16, life: 1.5, max: 1.5, type: 'smoke', size: 5, c: 'rgba(160,230,70' }); if (d.res === 'crystal') light.push([e.x, e.y - 8, 30, '90,200,255', .3]); return; }
   if (d.k === 'b') return drawBuilding(ctx, e, light, false);
   const key = TYPE_LIST[e.ti], team = teamOf(e.owner);
   const sel = S.sel.includes(e.id);
@@ -185,7 +190,9 @@ function drawEnt(ctx, e, light) {
   const a = artOf(e), gy = groundY(e) + fy;
   // barevný kroužek majitele pod nohama
   if (!d.fly) { ctx.strokeStyle = team; ctx.globalAlpha = .55; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(e.rx, groundY(e), d.r * .85, d.r * .45, 0, 0, 6.3); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineWidth = 1; }
-  ctx.imageSmoothingEnabled = camFor(S.view).z * a.k < 1; ctx.drawImage(a.cv, e.rx + a.ox, gy + a.oy, a.w, a.h); ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = camFor(S.view).z * a.k < 1;
+  if (a.image) drawMoving(ctx, e, a, gy); else ctx.drawImage(a.cv, e.rx + a.ox, gy + a.oy, a.w, a.h);
+  ctx.imageSmoothingEnabled = false;
   if (e.fl & 16) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,220,100,.25)'; ctx.beginPath(); ctx.arc(e.rx, e.ry, d.r + 4, 0, 6.3); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
   if (d.fly && d.k === 'u') { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(120,200,255,.35)'; ctx.beginPath(); ctx.arc(e.rx - Math.cos(e.rface) * 12, e.ry - Math.sin(e.rface) * 12 + fy, 3, 0, 6.3); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
   if (e.fl & 2) { const a = e.rtf, mx = e.rx + Math.cos(a) * (d.r + 8), my = e.ry + Math.sin(a) * (d.r + 8) + fy; light.push([mx, my, 40, '255,190,90', .4]); ctx.globalCompositeOperation = 'lighter'; glow(ctx, mx, my, 14, '255,180,80', .95); if (Math.random() < .6) { ctx.strokeStyle = 'rgba(255,236,170,.95)'; ctx.lineWidth = 2; ctx.beginPath(); for (const [da, len] of [[0, 13], [.8, 6], [-.8, 6]]) { ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(a + da) * len, my + Math.sin(a + da) * len); } ctx.stroke(); ctx.lineWidth = 1; } ctx.globalCompositeOperation = 'source-over'; }
@@ -193,6 +200,20 @@ function drawEnt(ctx, e, light) {
   if (e.fl & 64 && Math.random() < .2) part({ layer: e.layer, x: e.rx + Math.cos(e.rface) * 14, y: e.ry + Math.sin(e.rface) * 14, vx: (Math.random() - .5) * 40, vy: -20 - Math.random() * 20, life: .4, max: .4, type: 'spark', size: 2 });
   if (e.fl & 1 && !d.fly && Math.random() < .15 && d.r > 14) part({ layer: e.layer, x: e.rx - Math.cos(e.rface) * d.r * .8, y: e.ry - Math.sin(e.rface) * d.r * .8 + 4, vx: 0, vy: -4, life: .8, max: .8, type: 'dust', size: 5 });
   if (e.hp < d.hp || sel) barOf(ctx, e, e.rx, Math.min(e.ry - d.r - 10 + fy, gy + a.oy - 5), Math.max(20, d.r * 2));
+}
+// chůze, jízda, let a zpětný ráz dopočítané z jediného obrázku
+function drawMoving(ctx, e, a, gy) {
+  const d = e.def, moving = e.fl & 1, style = d.art, t = R.time * 11 + e.id;
+  let dx = 0, dy = 0, rot = 0, sx = 1, sy = 1;
+  if (a.animated) { ctx.drawImage(a.cv, e.rx + a.ox, gy + a.oy, a.w, a.h); return; } // má vlastní snímky
+  if (d.fly) { dy = Math.sin(R.time * 3 + e.id) * 2.2; rot = Math.sin(R.time * 2 + e.id) * .04; if (d.race === 'xeno') sy = 1 + Math.sin(t) * .09; }
+  else if (moving) {
+    if (d.race === 'xeno') { sx = 1 + Math.sin(t * 1.4) * .07; sy = 1 - Math.sin(t * 1.4) * .07; dy = -Math.abs(Math.sin(t * .7)) * 1.4; }
+    else if (style === 'tracked' || d.role === 'scout' && d.race === 'terran') dy = Math.sin(t * 2.4) * .6;
+    else { const step = d.role === 'walker' ? t * .55 : t; dy = -Math.abs(Math.sin(step)) * (d.role === 'walker' ? 4 : 2.6); rot = Math.sin(step) * (d.role === 'walker' ? .05 : .09); }
+  } else if (d.race === 'xeno') sy = 1 + Math.sin(R.time * 2.5 + e.id) * .025; // dýchání
+  if (e.fl & 2) { const kick = Math.max(0, Math.sin(R.time * 24 + e.id)), back = Math.cos(e.rtf) < 0 ? 1 : -1; if (d.w && d.w.ty === 'melee') { dx -= back * kick * 5; rot -= back * kick * .12; } else { dx += back * kick * 2.4; rot += back * kick * .04; } }
+  ctx.save(); ctx.translate(e.rx + dx, gy + dy); ctx.rotate(rot); ctx.scale(sx, sy); ctx.drawImage(a.cv, a.ox, a.oy, a.w, a.h); ctx.restore();
 }
 function barOf(ctx, e, x, y, w) {
   const d = e.def, f = Math.max(0, e.hp / d.hp); ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(x - w / 2 - 1, y - 1, w + 2, (d.sh ? 6 : 4)); ctx.fillStyle = isAlly(e.owner) ? (f > .5 ? '#3ddc5a' : f > .25 ? '#e8c43a' : '#e84a3a') : '#e84a3a'; ctx.fillRect(x - w / 2, y, w * f, 3);
@@ -208,7 +229,14 @@ function drawBuilding(ctx, e, light, ghost) {
   const building = e.fl & 4, prog = e.ex?.pr ?? 1;
   if (!ghost && (S.sel.includes(e.id) || S.ui.hoverId === e.id)) drawRing(ctx, e, S.sel.includes(e.id));
   ctx.save(); if (ghost) ctx.globalAlpha = .6; ctx.imageSmoothingEnabled = camFor(S.view).z * s.k < 1;
-  if (building) {
+  const stages = stageCount(d.race), rise = .72, site = building && s.image && stageArt(d.race, 0, 1);
+  if (site) {
+    const i = Math.min(stages - 1, Math.floor(prog / rise * stages)), st = stageArt(d.race, i, Math.round(d.w * 32 * 1.15));
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(st.cv, e.x - st.w / 2, bottom - st.h, st.w, st.h);
+    const grow = (prog - rise) / (1 - rise);
+    if (grow > 0) { const vis = Math.max(2, Math.floor(s.cv.height * grow)); ctx.drawImage(s.cv, 0, s.cv.height - vis, s.cv.width, vis, x, bottom - vis * s.k, s.w, vis * s.k); }
+    if (Math.random() < .25) part({ layer: e.layer, x: e.x + (Math.random() - .5) * st.w * .8, y: bottom - Math.random() * st.h, vx: (Math.random() - .5) * 50, vy: -20, life: .35, max: .35, type: 'spark', size: 2, c: d.race === 'xeno' ? '170,255,80' : undefined });
+  } else if (building) {
     if (d.auto) { const sc = .35 + .65 * prog; ctx.drawImage(s.cv, e.x - s.w * sc / 2, bottom - s.h * sc, s.w * sc, s.h * sc); }
     else {
       const vis = Math.max(2, Math.floor(s.cv.height * prog)), top = bottom - vis * s.k;
@@ -228,13 +256,14 @@ function drawBuilding(ctx, e, light, ghost) {
   if (!building && !ghost) {
     const style = RACES[d.race].style, tc = hex(team), rgbT = `${tc[0]},${tc[1]},${tc[2]}`;
     const prod = e.ex && e.ex.q && e.ex.q.length, blink = Math.sin(R.time * 6) > 0;
+    if (d.race === 'xeno' && (prod || d.role === 'power') && Math.random() < .05) part({ layer: e.layer, x: e.x + (Math.random() - .5) * s.w * .4, y: y + s.h * .25, vx: 3, vy: -14, life: 2, max: 2, type: 'smoke', size: 5, c: 'rgba(150,230,60' });
     if (prod) { light.push([e.x, e.y, 70, style === 'organic' ? '200,120,255' : '255,190,90', .4]); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = blink ? 'rgba(255,220,100,.9)' : 'rgba(255,120,40,.5)'; ctx.fillRect(x + 6, y + s.h * .35, 4, 4); ctx.globalCompositeOperation = 'source-over'; }
     if (d.role === 'power' || d.role === 'orbital' || d.role === 'hq') { light.push([e.x, e.y - 10, 90, rgbT, .35]); ctx.globalCompositeOperation = 'lighter'; glow(ctx, e.x, y + s.h * .3, 26, rgbT, .16 + .07 * Math.sin(R.time * 4 + e.id)); ctx.globalCompositeOperation = 'source-over'; }
     if (e.fl & 2) { const a = e.rtf, mx = e.x + Math.cos(a) * 24, my = gunY - 6 + Math.sin(a) * 15; ctx.globalCompositeOperation = 'lighter'; glow(ctx, mx, my, 14, '255,200,110', .95); ctx.globalCompositeOperation = 'source-over'; }
   }
   if (e.hp < d.hp || S.sel.includes(e.id) || building) { const w = d.w * 28, f = e.hp / d.hp, yb = y - 6; ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(e.x - w / 2 - 1, yb - 1, w + 2, 5); ctx.fillStyle = building ? '#ffb83a' : isAlly(e.owner) ? (f > .5 ? '#3ddc5a' : f > .25 ? '#e8c43a' : '#e84a3a') : '#e84a3a'; ctx.fillRect(e.x - w / 2, yb, w * (building ? prog : f), 3); }
 }
-function drawGhost(ctx, e) { if (e.def.k === 'b') drawBuilding(ctx, e, [], true); else if (e.def.k === 'n') { const a = nodeArt(e.def.res, e.id & 3); ctx.globalAlpha = .75; ctx.drawImage(a.cv, e.x - a.w * .3, e.y - a.h * .6 + 14, a.w * .6, a.h * .6); ctx.globalAlpha = 1; } }
+function drawGhost(ctx, e) { if (e.def.k === 'b') drawBuilding(ctx, e, [], true); else if (e.def.k === 'n') { const a = nodeArt(e.def.res, e.id & 3, e.ex?.[0]); ctx.globalAlpha = .75; ctx.drawImage(a.cv, e.x - a.w * .3, e.y - a.h * .6 + 14, a.w * .6, a.h * .6); ctx.globalAlpha = 1; } }
 
 // ---------------------------------------------------------------- vesmír
 function drawSpace(ctx, dt) {
@@ -266,10 +295,18 @@ function drawSpacePlanet(ctx, p, z) {
   const sp = planetSprite(p.biome, p.seed % 97), B = BIOMES[p.biome], R_ = p.r;
   // atmosférická záře
   const g = ctx.createRadialGradient(p.x, p.y, R_ * .9, p.x, p.y, R_ * 1.35); const a = hex(B.atm); g.addColorStop(0, `rgba(${a[0]},${a[1]},${a[2]},.35)`); g.addColorStop(1, `rgba(${a[0]},${a[1]},${a[2]},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, R_ * 1.4, 0, 6.3); ctx.fill();
+  const strip = planetStrip(p.biome);
+  if (strip) { // dvě sousední fáze se prolínají, aby otáčení neposkakovalo
+    const turn = R.time * 1.1 + p.id * 3, f = Math.floor(turn) % 12;
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(strip, f * 100, 0, 100, 100, p.x - R_, p.y - R_, R_ * 2, R_ * 2);
+    ctx.globalAlpha = turn % 1; ctx.drawImage(strip, (f + 1) % 12 * 100, 0, 100, 100, p.x - R_, p.y - R_, R_ * 2, R_ * 2); ctx.globalAlpha = 1;
+  } else {
   ctx.imageSmoothingEnabled = true; ctx.drawImage(sp.base, p.x - R_, p.y - R_, R_ * 2, R_ * 2);
   ctx.save(); ctx.beginPath(); ctx.arc(p.x, p.y, R_ * .995, 0, 6.3); ctx.clip(); ctx.translate(p.x, p.y); ctx.rotate(R.time * .012 + p.id); ctx.globalAlpha = .75; ctx.drawImage(sp.clouds, -R_, -R_, R_ * 2, R_ * 2); ctx.restore();
   // terminátor
   const sh = ctx.createRadialGradient(p.x - R_ * .45, p.y - R_ * .4, R_ * .5, p.x, p.y, R_ * 1.05); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(.7, 'rgba(0,0,10,.15)'); sh.addColorStop(1, 'rgba(0,0,10,.7)'); ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(p.x, p.y, R_, 0, 6.3); ctx.fill(); ctx.imageSmoothingEnabled = false;
+  }
+  ctx.imageSmoothingEnabled = false;
   // oběžná dráha
   ctx.strokeStyle = 'rgba(120,180,255,.16)'; ctx.lineWidth = 1.5 / z; ctx.setLineDash([8 / z, 10 / z]); ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 110, 0, 6.3); ctx.stroke(); ctx.setLineDash([]);
   // oběžnice (měsíce)
@@ -344,7 +381,7 @@ function processEvents(dt) {
       for (let i = 0; i < 2 + Math.min(z, 4); i++) part({ layer: ev.l, x: ev.x + (Math.random() - .5) * 18 * z, y: ev.y - 8, vx: 6 + Math.random() * 10, vy: -16 - Math.random() * 14, life: 2.4, max: 2.4, type: 'puff', size: 7 + z * 2, v: Math.random() * 4 | 0 });
       const n = Math.min(40, 8 + z * 8); for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, v = (30 + Math.random() * 110) * Math.sqrt(z); part({ layer: ev.l, x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 25, life: .6 + Math.random() * .8, max: 1.2, type: i % 3 ? 'fire' : 'debris', size: 3 + Math.random() * 4 * Math.sqrt(z), c: '70,70,80' }); }
       for (let i = 0; i < 4 + z * 2; i++) part({ layer: ev.l, x: ev.x + (Math.random() - .5) * 20 * z, y: ev.y + (Math.random() - .5) * 14 * z, vx: (Math.random() - .5) * 14, vy: -14 - Math.random() * 14, life: 1.8, max: 1.8, type: 'smoke', size: 8 + z * 5 });
-      if (ev.l >= 0) { if (ev.k === 'b') R.decals.push({ layer: ev.l, x: ev.x, y: ev.y, kind: 'rubble', r: 20 + z * 9, life: 90 }); else if (ev.k === 'u') R.decals.push({ layer: ev.l, x: ev.x, y: ev.y, kind: ev.t !== undefined && /xeno/.test(TYPE_LIST[ev.t]) ? 'goo' : 'wreck', r: 6 + z * 5, life: 40, a: ev.f }); }
+      if (ev.l >= 0) { const key = TYPE_LIST[ev.t]; if (ev.k === 'b') R.decals.push({ layer: ev.l, x: ev.x, y: ev.y, kind: 'rubble', key, r: 20 + z * 9, life: 90 }); else if (ev.k === 'u') R.decals.push({ layer: ev.l, x: ev.x, y: ev.y, kind: /xeno/.test(key) ? 'goo' : 'wreck', key, r: 6 + z * 5, life: 40, a: ev.f }); }
       if (z > 1.5) R.shake = Math.max(R.shake, 4 + z); if (inViewW(ev.x, ev.y)) Audio.fx('boom', 'x', z);
       Audio.battle = Math.min(1, Audio.battle + .02);
     } else if (ev.e === 'fx') {
@@ -365,6 +402,16 @@ function processEvents(dt) {
 function inViewW(x, y) { const s = toScreen(x, y); return s.x > -100 && s.x < R.W + 100 && s.y > -100 && s.y < R.H + 100; }
 function drawDecal(ctx, d) {
   const a = Math.min(1, d.life / 8) * .7; ctx.globalAlpha = a;
+  if (d.key) {
+    const def = DEFS[d.key];
+    const art = d.kind === 'rubble' ? rubbleArt(def.race, Math.round(def.w * 32 * 1.1)) : corpseArt(d.key, 40 - d.life);
+    if (art) {
+      ctx.globalAlpha = Math.min(1, d.life / 8); ctx.imageSmoothingEnabled = true;
+      const base = d.kind === 'rubble' ? def.h * 14 : def.r * .5;
+      ctx.save(); ctx.translate(d.x, d.y + base); if (d.kind !== 'rubble' && Math.cos(d.a || 0) < 0) ctx.scale(-1, 1); ctx.drawImage(art.cv, -art.w / 2, -art.h, art.w, art.h); ctx.restore();
+      ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 1; return;
+    }
+  }
   if (d.kind === 'scorch') { ctx.fillStyle = '#0a0a0c'; ctx.beginPath(); ctx.ellipse(d.x, d.y, d.r, d.r * .7, 0, 0, 6.3); ctx.fill(); }
   else if (d.kind === 'acid') { ctx.fillStyle = '#7acc20'; ctx.beginPath(); ctx.ellipse(d.x, d.y, d.r, d.r * .6, 0, 0, 6.3); ctx.fill(); ctx.fillStyle = '#c8ff60'; ctx.fillRect(d.x - 1, d.y - 1, 2, 2); }
   else if (d.kind === 'goo') { ctx.fillStyle = '#4a1a40'; ctx.beginPath(); ctx.ellipse(d.x, d.y, d.r, d.r * .6, 0, 0, 6.3); ctx.fill(); ctx.fillStyle = '#8acc30'; ctx.fillRect(d.x - 2, d.y - 1, 3, 2); }

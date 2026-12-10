@@ -11,6 +11,7 @@ export const onSpritesReady = fn => state.ready ? fn() : waiting.push(fn);
 async function load() {
   manifest = await (await fetch('img/manifest.json')).json();
   const one = name => new Promise(done => { const im = new Image(); im.onload = () => { images.set(name, im); done(); }; im.onerror = done; im.src = `img/${name}.png`; });
+  for (const extra of ['anim', 'frames']) Object.assign(manifest, await (await fetch(`img/${extra}.json`)).json());
   await Promise.all([...Object.keys(manifest), 'ground'].map(one));
   const g = images.get('ground');
   if (g) { const cv = canvas(g.width, g.height), c = cv.getContext('2d'); c.drawImage(g, 0, 0); setGround(c.getImageData(0, 0, g.width, g.height)); }
@@ -62,12 +63,12 @@ export function imageBuilding(key, team) {
 
 // ---------------------------------------------------------------- jednotky
 const SIZE = { worker: 35, inf1: 35, inf2: 38, sniper: 42, heavy: 41, support: 36, scout: 42, tank1: 52, tank2: 66, arty: 60, walker: 84, air1: 68 };
-const LEFT = new Set(['mek_worker', 'mek_air1', 'xeno_worker', 'xeno_inf1', 'xeno_inf2', 'xeno_heavy', 'xeno_sniper', 'xeno_scout', 'xeno_tank1', 'xeno_tank2', 'xeno_arty', 'xeno_walker', 'xeno_air1', 'xeno_support']);
-export function imageUnit(key, team, face, frame) {
+const LEFT = new Set(['mek_worker', 'mek_air1', 'xeno_worker', 'xeno_inf1', 'xeno_inf2', 'xeno_heavy', 'xeno_sniper', 'xeno_scout', 'xeno_tank1', 'xeno_tank2', 'xeno_arty', 'xeno_walker', 'xeno_air1']);
+export function imageUnit(key, team, face, anim) {
   const d = DEFS[key];
-  // Xenomorfí léčitel nemá vlastní obrázek – je to větší larva
-  const source = key === 'xeno_support' ? 'xeno_worker' : key;
-  const im = images.get(source); if (!state.ready || !im) return null;
+  // ve hře (ne v ikonách) mají někteří opravdové fáze kroku a střelby
+  if (anim && anim.s) { const a = animUnit(d, team, face, anim); if (a) return a; }
+  const im = images.get(key); if (!state.ready || !im) return null;
   const tint = d.race === 'terran' ? team : '', flip = Math.cos(face) * (LEFT.has(key) ? -1 : 1) < -0.05;
   const base = memo(`u|${key}|${tint}`, () => {
     let size = SIZE[d.role] || 32;
@@ -77,8 +78,7 @@ export function imageUnit(key, team, face, frame) {
     return { cv, w, h };
   });
   const cv = flip ? memo(`m|${key}|${tint}`, () => mirror(base.cv)) : base.cv;
-  const bob = frame % 2 ? -1.6 : 0;
-  return { cv, k: base.w / cv.width, w: base.w, h: base.h, ox: -base.w / 2, oy: -base.h + d.r * .38 + bob };
+  return { cv, k: base.w / cv.width, w: base.w, h: base.h, ox: -base.w / 2, oy: -base.h + d.r * .38, image: true };
 }
 
 // ---------------------------------------------------------------- příroda a suroviny
@@ -92,4 +92,52 @@ export function imageDeco(biome, kind, v) {
   const k = biome === 'jungle' ? 1.2 : 1;
   return nature(['n_pine1', 'n_pine2', 'n_pine3', 'n_tree'][v & 3], Math.round([34, 38, 36, 50][v & 3] * k));
 }
-export const imageNode = (type, v) => type === 'crystal' ? nature(v & 1 ? 'n_crystal1' : 'n_crystal2', 56) : null;
+export function imageNode(type, v, amount = 1000) {
+  const stage = amount < 300 ? 0 : amount < 650 ? 1 : 2, art = nature(`node_${type}_${stage}`, [34, 46, type === 'fuel' ? 58 : 54][stage]);
+  return art && { ...art, image: true };
+}
+
+// ---------------------------------------------------------------- snímky chůze, střelby a pádu
+const ANIM_H = { inf1: 34, walker: 80 };
+const height = d => ANIM_H[d.role] * (d.race === 'xeno' && d.role === 'inf1' ? .9 : 1);
+function frame(name, team, flip) {
+  const im = images.get(name);
+  const base = team ? memo(`f|${name}|${team}`, () => { const cv = canvas(im.width, im.height); cv.getContext('2d').drawImage(im, 0, 0); return teamTint(cv, team); }) : im;
+  return flip ? memo(`fm|${name}|${team}`, () => mirror(base)) : base;
+}
+function animUnit(d, team, face, anim) {
+  // mechy by se zvětšením snímků rozmazaly, drží si velký sprite
+  if (!state.ready || d.role !== 'inf1' || !images.get(`an_${d.race}_${d.role}_walk0`)) return null;
+  const count = anim.s === 'fire' ? 4 : 8;
+  const name = `an_${d.race}_${d.role}_${anim.s === 'fire' ? 'fire' : 'walk'}${anim.s === 'idle' ? 0 : anim.i % count}`;
+  if (!images.get(name)) return null;
+  const m = manifest[name], k = height(d) / manifest[`an_${d.race}_${d.role}_walk0`].h, flip = Math.cos(face) < -0.05;
+  const w = m.w * k, h = m.h * k, ax = m.ax * k;
+  return { cv: frame(name, d.race === 'terran' ? team : '', flip), k, w, h, ox: -(flip ? w - ax : ax), oy: -h + d.r * .38, image: true, animated: true };
+}
+
+// ---------------------------------------------------------------- animace: stavba, trosky, padlí
+function exact(name, width) {
+  const im = images.get(name); if (!state.ready || !im) return null;
+  return memo(`a|${name}|${width}`, () => ({ cv: im, w: width, h: width * im.height / im.width }));
+}
+export const stageCount = race => race === 'mek' ? 3 : 4;
+export const stageArt = (race, i, width) => exact(`stage_${race}_${i}`, width);
+export const rubbleArt = (race, width) => exact(`rubble_${race}`, width);
+export function corpseArt(key, age = 99) {
+  const d = DEFS[key]; if (!d || !state.ready) return null;
+  // pád po snímcích: pěchota a mechy padají, tanky nejdřív hoří
+  const tank = ['tank1', 'tank2', 'arty'].includes(d.role);
+  const name = tank ? `an_${d.race}_tank_die${age < 4 ? 0 : 1}` : `an_${d.race}_${d.role}_die${d.role === 'walker' ? (age < .5 ? 0 : age < 2.5 ? 1 : 2) : age < .18 ? 0 : age < .38 ? 1 : 2}`;
+  if (images.get(name)) {
+    const m = manifest[name];
+    const k = tank ? (SIZE[d.role] || 50) * .95 / m.w : height(d) / manifest[`an_${d.race}_${d.role}_walk0`].h;
+    return exact(name, m.w * k);
+  }
+  const size = key === 'xeno_walker' ? 96 : key === 'xeno_air1' ? 70 : (SIZE[d.role] || 32) * (d.r < 14 ? .85 : .95);
+  return exact(`dead_${d.race}_${d.role}`, size);
+}
+
+// ---------------------------------------------------------------- planety ve vesmíru: 12 snímků otáčení
+const PLANET = { green: 'earth', jungle: 'earth', ocean: 'earth', desert: 'desert', lava: 'lava', ice: 'ice', toxic: 'alien', crystal: 'alien' };
+export const planetStrip = biome => state.ready && images.get('planet_' + PLANET[biome]) || null;
