@@ -11,7 +11,7 @@ export const onSpritesReady = fn => state.ready ? fn() : waiting.push(fn);
 async function load() {
   manifest = await (await fetch('img/manifest.json')).json();
   const one = name => new Promise(done => { const im = new Image(); im.onload = () => { images.set(name, im); done(); }; im.onerror = done; im.src = `img/${name}.png`; });
-  for (const extra of ['anim', 'frames', 'walk', 'crystals', 'krys']) Object.assign(manifest, await (await fetch(`img/${extra}.json`)).json());
+  for (const extra of ['anim', 'frames', 'walk', 'crystals', 'krys', 'cycles', 'dirs']) Object.assign(manifest, await (await fetch(`img/${extra}.json`)).json());
   await Promise.all([...Object.keys(manifest), 'ground'].map(one));
   const g = images.get('ground');
   if (g) { const cv = canvas(g.width, g.height), c = cv.getContext('2d'); c.drawImage(g, 0, 0); setGround(c.getImageData(0, 0, g.width, g.height)); }
@@ -63,7 +63,7 @@ export function imageBuilding(key, team) {
 
 // ---------------------------------------------------------------- jednotky
 const SIZE = { worker: 35, inf1: 35, inf2: 38, sniper: 42, heavy: 41, support: 36, scout: 42, tank1: 52, tank2: 66, arty: 60, walker: 84, air1: 68 };
-const LEFT = new Set(['mek_worker', 'mek_air1', 'xeno_worker', 'xeno_inf1', 'xeno_inf2', 'xeno_heavy', 'xeno_sniper', 'xeno_scout', 'xeno_tank1', 'xeno_tank2', 'xeno_arty', 'xeno_walker', 'xeno_air1', 'krys_inf2']);
+const LEFT = new Set(['mek_worker', 'mek_air1', 'xeno_worker', 'xeno_inf1', 'xeno_inf2', 'xeno_heavy', 'xeno_sniper', 'xeno_scout', 'xeno_tank1', 'xeno_tank2', 'xeno_arty', 'xeno_walker', 'xeno_air1']);
 export function imageUnit(key, team, face, anim) {
   const d = DEFS[key];
   // ve hře (ne v ikonách) mají pěchota a drobní tvorové opravdové fáze chůze a lehká pěchota i střelby
@@ -108,9 +108,23 @@ function frame(name, team, flip) {
 // výška (nebo u nízkých tvorů šířka) ve světových pixelech
 const WALK_H = { worker: 34, inf1: 36, sniper: 36, heavy: 41, inf2: 39 };
 // Krystalidi: [rozměr, 'w' = podle šířky / 'h' = podle výšky]
-const KRYS = { worker: [44, 'w'], inf1: [45, 'h'], sniper: [47, 'h'], heavy: [50, 'h'], support: [50, 'h'], inf2: [52, 'w'], scout: [54, 'w'], walker: [94, 'h'], air1: [88, 'w'] };
+const KRYS = { worker: [43, 'h'], inf1: [45, 'h'], sniper: [47, 'h'], heavy: [50, 'h'], support: [50, 'h'], inf2: [46, 'h'], scout: [54, 'w'], walker: [94, 'h'], air1: [76, 'w'], tank1: [58, 'w'], tank2: [70, 'w'] };
+// osm směrů od východu po směru hodin: [uložený směr J, JV, V, SV, S; zrcadlit]
+const OCTANT = [[2, 0], [1, 0], [0, 0], [1, 1], [2, 1], [3, 1], [4, 0], [3, 0]];
+// totéž pro terranskou pěchotu (podle výšky)
+const DIRS = { terran_inf1: [41, 'h'], terran_inf2: [42, 'h'], terran_sniper: [42, 'h'], terran_heavy: [47, 'h'], terran_support: [40, 'h'] };
+function dirUnit(key, d, team, face, anim) {
+  const ref = manifest[`dir_${key}_2_0`];
+  if (!ref) return null;
+  const [dir, flip] = OCTANT[((Math.round(face / (Math.PI / 4)) % 8) + 8) % 8], count = manifest[`dir_${key}_${dir}_0`].n;
+  const name = `dir_${key}_${dir}_${anim.s === 'walk' ? anim.i % count : 0}`, m = manifest[name];
+  if (!images.get(name)) return null;
+  const [size, by] = DIRS[key] || KRYS[d.role], k = size / (by === 'w' ? ref.w : ref.h), w = m.w * k, h = m.h * k, ax = m.ax * k;
+  return { cv: frame(name, d.race === 'terran' ? team : '', !!flip), k, w, h, ox: -(flip ? w - ax : ax), oy: -h - m.dy * k + d.r * .38, image: true, animated: anim.s === 'walk' };
+}
 function walkUnit(key, d, team, face, anim) {
   if (!state.ready) return null;
+  const turned = dirUnit(key, d, team, face, anim); if (turned) return turned;
   const tint = d.race === 'terran' ? team : '', flip = Math.cos(face) * (LEFT.has(key) ? -1 : 1) < -0.05;
   const first = images.get(`walk_${key}_0`) && manifest[`walk_${key}_0`];
   const shot = `an_${key}_fire${anim.i % 4}`, base = `an_${key}_fire0`;
@@ -119,7 +133,7 @@ function walkUnit(key, d, team, face, anim) {
   if (!firing && !first) return null;
   let name = shot, k = firing ? WALK_H.inf1 * (d.race === 'krys' ? 1.05 : .94) / manifest[base].h : 0;
   if (!firing) {
-    const count = manifest[`walk_${key}_7`] ? 8 : 7, own = d.race === 'krys' && KRYS[d.role];
+    const count = first.n || (manifest[`walk_${key}_7`] ? 8 : 7), own = d.race === 'krys' && KRYS[d.role];
     name = `walk_${key}_${anim.s === 'walk' ? anim.i % count : 0}`;
     k = own ? own[0] / (own[1] === 'w' ? first.w : first.h) : key === 'xeno_worker' ? 32 / first.w : d.role === 'scout' ? 44 / first.w : WALK_H[d.role] / first.h;
   }
