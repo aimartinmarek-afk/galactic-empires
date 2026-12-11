@@ -9,7 +9,7 @@ import { realistic, soften } from './fx.js';
 import { punch } from './decor.js';
 import { imageBuilding, imageUnit, imageDeco, imageNode, onSpritesReady, state as sprites } from './sprites.js';
 export { onSpritesReady };
-export { stageCount, stageArt, rubbleArt, corpseArt, planetStrip } from './sprites.js';
+export { stageCount, stageArt, rubbleArt, corpseArt, planetStrip, fireArt, ownStage } from './sprites.js';
 import { paintChunk, CHUNK } from './terrain.js';
 import { DEFS, BIOMES } from '../../shared/data.js';
 

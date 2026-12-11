@@ -11,7 +11,7 @@ export const onSpritesReady = fn => state.ready ? fn() : waiting.push(fn);
 async function load() {
   manifest = await (await fetch('img/manifest.json')).json();
   const one = name => new Promise(done => { const im = new Image(); im.onload = () => { images.set(name, im); done(); }; im.onerror = done; im.src = `img/${name}.png`; });
-  for (const extra of ['anim', 'frames', 'walk', 'crystals']) Object.assign(manifest, await (await fetch(`img/${extra}.json`)).json());
+  for (const extra of ['anim', 'frames', 'walk', 'crystals', 'krys']) Object.assign(manifest, await (await fetch(`img/${extra}.json`)).json());
   await Promise.all([...Object.keys(manifest), 'ground'].map(one));
   const g = images.get('ground');
   if (g) { const cv = canvas(g.width, g.height), c = cv.getContext('2d'); c.drawImage(g, 0, 0); setGround(c.getImageData(0, 0, g.width, g.height)); }
@@ -63,7 +63,7 @@ export function imageBuilding(key, team) {
 
 // ---------------------------------------------------------------- jednotky
 const SIZE = { worker: 35, inf1: 35, inf2: 38, sniper: 42, heavy: 41, support: 36, scout: 42, tank1: 52, tank2: 66, arty: 60, walker: 84, air1: 68 };
-const LEFT = new Set(['mek_worker', 'mek_air1', 'xeno_worker', 'xeno_inf1', 'xeno_inf2', 'xeno_heavy', 'xeno_sniper', 'xeno_scout', 'xeno_tank1', 'xeno_tank2', 'xeno_arty', 'xeno_walker', 'xeno_air1']);
+const LEFT = new Set(['mek_worker', 'mek_air1', 'xeno_worker', 'xeno_inf1', 'xeno_inf2', 'xeno_heavy', 'xeno_sniper', 'xeno_scout', 'xeno_tank1', 'xeno_tank2', 'xeno_arty', 'xeno_walker', 'xeno_air1', 'krys_inf2']);
 export function imageUnit(key, team, face, anim) {
   const d = DEFS[key];
   // ve hře (ne v ikonách) mají pěchota a drobní tvorové opravdové fáze chůze a lehká pěchota i střelby
@@ -107,19 +107,27 @@ function frame(name, team, flip) {
 }
 // výška (nebo u nízkých tvorů šířka) ve světových pixelech
 const WALK_H = { worker: 34, inf1: 36, sniper: 36, heavy: 41, inf2: 39 };
+// Krystalidi: [rozměr, 'w' = podle šířky / 'h' = podle výšky]
+const KRYS = { worker: [44, 'w'], inf1: [45, 'h'], sniper: [47, 'h'], heavy: [50, 'h'], support: [50, 'h'], inf2: [52, 'w'], scout: [54, 'w'], walker: [94, 'h'], air1: [88, 'w'] };
 function walkUnit(key, d, team, face, anim) {
   if (!state.ready) return null;
-  const tint = d.race === 'terran' ? team : '', flip = Math.cos(face) < -0.05;
+  const tint = d.race === 'terran' ? team : '', flip = Math.cos(face) * (LEFT.has(key) ? -1 : 1) < -0.05;
   const first = images.get(`walk_${key}_0`) && manifest[`walk_${key}_0`];
   const shot = `an_${key}_fire${anim.i % 4}`, base = `an_${key}_fire0`;
   // střelba lehké pěchoty (staré xeno snímky vypadají jako jiný tvor, ti se jen trhnou)
   const firing = anim.s === 'fire' && d.role === 'inf1' && d.race !== 'xeno' && images.get(shot) && images.get(base);
   if (!firing && !first) return null;
   let name = shot, k = firing ? WALK_H.inf1 * (d.race === 'krys' ? 1.05 : .94) / manifest[base].h : 0;
-  if (!firing) { name = `walk_${key}_${anim.s === 'walk' ? anim.i % 7 : 0}`; k = key === 'xeno_worker' ? 32 / first.w : d.role === 'scout' ? 44 / first.w : WALK_H[d.role] / first.h; }
+  if (!firing) {
+    const count = manifest[`walk_${key}_7`] ? 8 : 7, own = d.race === 'krys' && KRYS[d.role];
+    name = `walk_${key}_${anim.s === 'walk' ? anim.i % count : 0}`;
+    k = own ? own[0] / (own[1] === 'w' ? first.w : first.h) : key === 'xeno_worker' ? 32 / first.w : d.role === 'scout' ? 44 / first.w : WALK_H[d.role] / first.h;
+  }
   const m = manifest[name], w = m.w * k, h = m.h * k, ax = m.ax * k;
-  return { cv: frame(name, tint, flip), k, w, h, ox: -(flip ? w - ax : ax), oy: -h + d.r * .38, image: true, animated: firing || anim.s === 'walk' };
+  return { cv: frame(name, tint, flip), k, w, h, ox: -(flip ? w - ax : ax), oy: -h - (m.dy || 0) * k + d.r * .38, image: true, animated: firing || anim.s === 'walk' };
 }
+
+export const fireArt = i => { const im = images.get(`fire_${i}`); return state.ready && im || null; };
 
 // ---------------------------------------------------------------- animace: stavba, trosky, padlí
 function exact(name, width) {
@@ -127,6 +135,12 @@ function exact(name, width) {
   return memo(`a|${name}|${width}`, () => ({ cv: im, w: width, h: width * im.height / im.width }));
 }
 export const stageCount = race => race === 'mek' ? 3 : 4;
+// některé budovy mají vlastní fáze stavby; width = šířka hotové budovy
+export function ownStage(key, prog, width) {
+  if (!state.ready || !images.get(`stage_${key}_0`)) return null;
+  const i = Math.max(0, Math.min(6, Math.floor(prog * 7))), name = `stage_${key}_${i}`;
+  return exact(name, Math.round(width * manifest[name].w / manifest[key].w));
+}
 export const stageArt = (race, i, width) => exact(`stage_${race}_${i}`, width);
 export const rubbleArt = (race, width) => exact(`rubble_${race}`, width);
 export function corpseArt(key, age = 99) {

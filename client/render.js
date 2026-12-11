@@ -5,7 +5,7 @@ import { bakedUnit, unitSprite, FRAMES } from './sprites_units.js';
 import { biomeAtlas, decoSprite, planetSprite, spaceBackground, asteroidSprite } from './sprites_world.js';
 import { silhouette, newCanvas, hex, h2 } from './px.js';
 import { Audio } from './audio.js';
-import { buildingArt, turretArt, unitArt, decoArt, usesPixelDeco, nodeArt, chunkCanvas, terrainBudget, CHUNK, onSpritesReady, stageCount, stageArt, rubbleArt, corpseArt, planetStrip } from './pixel/game.js';
+import { buildingArt, turretArt, unitArt, decoArt, usesPixelDeco, nodeArt, chunkCanvas, terrainBudget, CHUNK, onSpritesReady, stageCount, stageArt, fireArt, ownStage, rubbleArt, corpseArt, planetStrip } from './pixel/game.js';
 import { paveTile, creepBlob, flag, boomFrame, puff, BOOM_FRAMES } from './pixel/decor.js';
 
 export const R = { cv: null, ctx: null, W: 0, H: 0, time: 0, parts: [], projs: [], decals: [], tracks: [], rings: [], lightCv: null, shadowCache: new WeakMap(), fogImg: null, spaceFog: null, shake: 0, snow: [], hover: null, minimapDirty: 0 };
@@ -269,13 +269,59 @@ function drawRing(ctx, e, sel) {
   const d = e.def, r = d.k === 'b' ? Math.max(d.w, d.h) * 17 : (d.k === 's' ? 40 : d.r + 5); ctx.strokeStyle = sel ? (isAlly(e.owner) ? '#5dff8a' : '#ff5a5a') : 'rgba(255,255,255,.5)'; ctx.lineWidth = 1.6; ctx.beginPath();
   if (d.k === 'b') ctx.rect(e.x - d.w * 16 - 2, e.y - d.h * 16 - 2 - 0, d.w * 32 + 4, d.h * 32 + 4); else ctx.ellipse(e.rx, e.ry + 3, r, r * .6, 0, 0, 6.3); ctx.stroke(); ctx.lineWidth = 1;
 }
+// ---------- poškozené a hořící budovy ----------
+const damagedCache = new WeakMap();
+const noise01 = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+// očazená budova s dírami a prasklinami; level 1 = poškozená, 2 = těžce
+function damagedImage(src, level) {
+  let per = damagedCache.get(src); if (!per) damagedCache.set(src, per = []);
+  if (per[level]) return per[level];
+  const cv = document.createElement('canvas'); cv.width = src.width; cv.height = src.height;
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height; g.drawImage(src, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = `rgba(30,18,10,${level === 1 ? .16 : .34})`; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < level * 5; i++) { // spáleniny
+    const x = W * (.12 + noise01(i, 1) * .76), y = H * (.2 + noise01(i, 2) * .68), r = W * (.05 + noise01(i, 3) * .08);
+    const burn = g.createRadialGradient(x, y, 0, x, y, r); burn.addColorStop(0, 'rgba(8,5,3,.85)'); burn.addColorStop(1, 'rgba(8,5,3,0)');
+    g.fillStyle = burn; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  g.strokeStyle = 'rgba(10,6,4,.85)'; g.lineWidth = Math.max(1, W / 110);
+  for (let i = 0; i < level * 3; i++) { // praskliny
+    let x = W * (.2 + noise01(i, 4) * .6), y = H * (.25 + noise01(i, 5) * .5); g.beginPath(); g.moveTo(x, y);
+    for (let k = 0; k < 5; k++) { x += (noise01(i, k + 6) - .5) * W * .13; y += H * .02 + noise01(i, k + 11) * H * .05; g.lineTo(x, y); }
+    g.stroke();
+  }
+  if (level === 2) { // ulámané kusy nahoře
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 4; i++) { const x = W * (.15 + noise01(i, 20) * .7), y = H * (.04 + noise01(i, 21) * .26), r = W * (.05 + noise01(i, 22) * .06); g.beginPath(); for (let k = 0; k < 7; k++) { const a = k / 7 * 6.283, q = r * (.6 + noise01(i, k + 23) * .8); g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill(); }
+  }
+  return per[level] = cv;
+}
+const damageOf = e => { const f = e.hp / e.def.hp; return (e.fl & 4) || f >= .66 ? 0 : f >= .33 ? 1 : 2; };
+function drawFires(ctx, e, s, bottom, level, light) {
+  const spots = level === 1 ? 2 : 4;
+  for (let i = 0; i < spots; i++) {
+    const im = fireArt(level === 1 ? i % 2 : (i + 1) % 4); if (!im) return;
+    const x = e.x + (noise01(e.id, i) - .5) * s.w * .6, y = bottom - s.h * (.14 + noise01(e.id, i + 9) * .5);
+    const beat = Math.floor(R.time * 9 + i * 1.7), w = Math.max(14, s.w * (level === 1 ? .15 : .2)) * (1 + Math.sin(R.time * 11 + i * 2) * .08), h = w * im.height / im.width * (1 + (beat % 3) * .05);
+    ctx.save(); ctx.translate(x, y); if (beat & 1) ctx.scale(-1, 1); ctx.imageSmoothingEnabled = true; ctx.drawImage(im, -w / 2, -h * .92, w, h); ctx.restore();
+    ctx.globalCompositeOperation = 'lighter'; glow(ctx, x, y - 4, w * .8, '255,140,40', .22 + .1 * Math.sin(R.time * 13 + i)); ctx.globalCompositeOperation = 'source-over';
+    if (Math.random() < .035 * level) part({ layer: e.layer, x, y: y - h * .8, vx: 6 + Math.random() * 8, vy: -20 - Math.random() * 10, life: 2.4, max: 2.4, type: 'puff', size: 6 + level * 2, v: Math.random() * 4 | 0 });
+  }
+  light.push([e.x, e.y, 60 + level * 25, '255,140,50', .35]);
+}
+
 function drawBuilding(ctx, e, light, ghost) {
   const d = e.def, key = TYPE_LIST[e.ti], team = teamOf(e.owner), s = buildingArt(key, team), bottom = e.y + d.h * 16 + 3, x = e.x - s.w / 2, y = bottom - s.h;
   const building = e.fl & 4, prog = e.ex?.pr ?? 1;
   if (!ghost && (S.sel.includes(e.id) || S.ui.hoverId === e.id)) drawRing(ctx, e, S.sel.includes(e.id));
   ctx.save(); if (ghost) ctx.globalAlpha = .6; ctx.imageSmoothingEnabled = camFor(S.view).z * s.k < 1;
   const stages = stageCount(d.race), rise = .72, site = building && s.image && stageArt(d.race, 0, 1);
-  if (site) {
+  const mine = building && s.image && ownStage(key, prog, s.w);
+  if (mine) {
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(mine.cv, e.x - mine.w / 2, bottom - mine.h, mine.w, mine.h);
+    if (Math.random() < .25) part({ layer: e.layer, x: e.x + (Math.random() - .5) * mine.w * .8, y: bottom - Math.random() * mine.h, vx: (Math.random() - .5) * 50, vy: -20, life: .35, max: .35, type: 'spark', size: 2, c: '150,200,255' });
+  } else if (site) {
     const i = Math.min(stages - 1, Math.floor(prog / rise * stages)), st = stageArt(d.race, i, Math.round(d.w * 32 * 1.15));
     ctx.imageSmoothingEnabled = true; ctx.drawImage(st.cv, e.x - st.w / 2, bottom - st.h, st.w, st.h);
     const grow = (prog - rise) / (1 - rise);
@@ -289,8 +335,11 @@ function drawBuilding(ctx, e, light, ghost) {
       ctx.strokeStyle = 'rgba(255,180,60,.8)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, bottom); ctx.lineTo(x, top); ctx.lineTo(x + s.w, top); ctx.lineTo(x + s.w, bottom); ctx.stroke();
       if (Math.random() < .3) part({ layer: e.layer, x: e.x + (Math.random() - .5) * s.w, y: top, vx: (Math.random() - .5) * 60, vy: -20, life: .35, max: .35, type: 'spark', size: 2 });
     }
-  } else if (s.face && Math.cos(e.rtf || 0) * s.face < -0.1) { ctx.translate(e.x, 0); ctx.scale(-1, 1); ctx.drawImage(s.cv, -s.w / 2, y, s.w, s.h); }
-  else ctx.drawImage(s.cv, x, y, s.w, s.h);
+  } else {
+    const hurt = ghost ? 0 : damageOf(e), cv = hurt ? damagedImage(s.cv, hurt) : s.cv;
+    if (s.face && Math.cos(e.rtf || 0) * s.face < -0.1) { ctx.translate(e.x, 0); ctx.scale(-1, 1); ctx.drawImage(cv, -s.w / 2, y, s.w, s.h); }
+    else ctx.drawImage(cv, x, y, s.w, s.h);
+  }
   if (!building && !ghost) {
     if (!s.image && d.role === 'hq' && d.race !== 'xeno') for (const side of [-1, 1]) { const cv = flag(team, Math.floor(R.time * 6 + e.id + side) & 3); ctx.drawImage(cv, e.x + side * (d.w * 16 + 4) - 4, bottom - 54); }
     for (const [vx, vy] of s.vents) if (Math.random() < .07) part({ layer: e.layer, x: x + vx, y: y + vy - 3, vx: 5 + Math.random() * 6, vy: -17 - Math.random() * 7, life: 2.6, max: 2.6, type: 'puff', size: 6, light: 1, v: Math.random() * 4 | 0 });
@@ -298,6 +347,7 @@ function drawBuilding(ctx, e, light, ghost) {
   const gunY = bottom - s.topY;
   if (s.turret && !building) { const t = turretArt(key, team, e.rtf || 0), k = .62, sink = d.race === 'terran' ? 14 : 8; ctx.drawImage(t.cv, e.x - t.ax * k, gunY - (t.ay - sink) * k, t.cv.width * k, t.cv.height * k); }
   ctx.restore();
+  if (!ghost && damageOf(e)) drawFires(ctx, e, s, bottom, damageOf(e), light);
   if (!building && !ghost) {
     const style = RACES[d.race].style, tc = hex(team), rgbT = `${tc[0]},${tc[1]},${tc[2]}`;
     const prod = e.ex && e.ex.q && e.ex.q.length, blink = Math.sin(R.time * 6) > 0;
